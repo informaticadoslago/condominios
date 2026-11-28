@@ -19,6 +19,10 @@ use Livewire\Component;
  *
  * En una prueba que no es numérica (Apto / No apto, Entregado / No entregado) no hay
  * casillas: se elige la palabra, y por dentro se guarda 1 o 0 (y 10 o 0 sobre 10).
+ *
+ * En una prueba tipo test, un botón junto a la nota abre un diálogo para escribir las bien
+ * y las mal del alumno, y de ellas salen las dos notas (ver Prueba::notaTest). Escribir la
+ * nota a mano, importarla o poner NP borra las bien y las mal: la nota ya no sale de ellas.
  */
 class Notas extends Component
 {
@@ -35,6 +39,15 @@ class Notas extends Component
     /** Si la prueba es de Entregado / No entregado: ver pintar. */
     #[Locked]
     public bool $deEntrega = false;
+
+    /** El diálogo de bien y mal de un test, y de qué alumno (id de su apunte) es. */
+    public bool $dialogoTest = false;
+
+    #[Locked]
+    public ?int $testApunteId = null;
+
+    public string $aciertos = '';
+    public string $fallos = '';
 
     public function mount(Asignatura $asignatura, Prueba $prueba)
     {
@@ -138,18 +151,23 @@ class Notas extends Component
 
         $nota = PruebaNota::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $apunteId)->first();
 
+        // La nota escrita a mano (o NP) ya no sale de las bien y las mal de un test.
+        $sinTest = ['aciertos' => null, 'fallos' => null];
+
         if ($campo === 'nota') {
             // Tocar la nota sobre la puntuación máxima recalcula siempre la de 10 (NP, NP).
             $datos = $numero === null
                 ? null
-                : ['nota' => $numero, 'nota_sobre_10' => $prueba->sobre10($numero)];
+                : ['nota' => $numero, 'nota_sobre_10' => $prueba->sobre10($numero)] + $sinTest;
         } else {
             // La de 10 a mano: se queda como se escribe. Vacía, vuelve a la calculada (o
             // desaparece la nota entera si tampoco hay nota sobre la puntuación máxima).
             // NP en una casilla es NP en las dos; un número sobre un NP deja la otra vacía.
+            // Retocar la de 10 no toca las bien y las mal: la nota sigue saliendo de ellas.
             $datos = match (true) {
-                Prueba::esNp($numero) => ['nota' => $numero, 'nota_sobre_10' => $numero],
+                Prueba::esNp($numero) => ['nota' => $numero, 'nota_sobre_10' => $numero] + $sinTest,
                 $numero !== null      => ['nota' => Prueba::esNp($nota?->nota) ? null : $nota?->nota, 'nota_sobre_10' => $numero],
+                $prueba->es_test && $nota?->aciertos !== null => $prueba->notaTest($nota->aciertos, $nota->fallos),
                 $nota?->nota !== null => ['nota' => $nota->nota, 'nota_sobre_10' => $prueba->sobre10($nota->nota)],
                 default               => null,
             };
@@ -197,6 +215,69 @@ class Notas extends Component
         $this->guardar($prueba, (int) $apunteId, $nota, ['nota' => $nota->nota, 'nota_sobre_10' => $entero]);
     }
 
+    /** El botón junto a la nota de un test: el diálogo, con las bien y las mal que ya tenga. */
+    public function abrirTest($apunteId)
+    {
+        $prueba = $this->prueba();
+        if (! $prueba->es_test || ! $this->apunteValido($prueba, $apunteId)) {
+            return;
+        }
+
+        $nota = PruebaNota::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $apunteId)->first();
+        $this->testApunteId = (int) $apunteId;
+        $this->aciertos = (string) ($nota?->aciertos ?? '');
+        $this->fallos = (string) ($nota?->fallos ?? '');
+        $this->resetValidation(['aciertos', 'fallos']);
+        $this->dialogoTest = true;
+    }
+
+    /** Las bien y las mal escritas en el diálogo, como enteros; null si no valen. */
+    private function respuestasTest(Prueba $prueba): ?array
+    {
+        $aciertos = trim($this->aciertos);
+        $fallos = trim($this->fallos);
+        if (! ctype_digit($aciertos) || ! ctype_digit($fallos) || (int) $aciertos + (int) $fallos > $prueba->puntuacion_maxima) {
+            return null;
+        }
+
+        return [(int) $aciertos, (int) $fallos];
+    }
+
+    public function guardarTest()
+    {
+        $prueba = $this->prueba();
+        if (! $prueba->es_test || ! $this->testApunteId || ! $this->apunteValido($prueba, $this->testApunteId)) {
+            return;
+        }
+
+        $this->resetValidation(['aciertos', 'fallos']);
+        foreach (['aciertos' => __('las bien'), 'fallos' => __('las mal')] as $campo => $nombre) {
+            if (! ctype_digit(trim($this->{$campo}))) {
+                $this->addError($campo, __('Escribe :campo: un número entero, 0 o más.', ['campo' => $nombre]));
+            }
+        }
+        if ($this->getErrorBag()->isNotEmpty()) {
+            return;
+        }
+
+        $respuestas = $this->respuestasTest($prueba);
+        if (! $respuestas) {
+            $this->addError('fallos', __('Las bien y las mal no pueden pasar de :preguntas preguntas.', ['preguntas' => Prueba::numero($prueba->puntuacion_maxima)]));
+
+            return;
+        }
+
+        $nota = PruebaNota::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $this->testApunteId)->first();
+        $this->resetValidation(["notas.{$this->testApunteId}.nota", "notas.{$this->testApunteId}.nota10"]);
+        $this->guardar($prueba, $this->testApunteId, $nota, $prueba->notaTest(...$respuestas));
+        $this->dialogoTest = false;
+    }
+
+    public function cerrarTest()
+    {
+        $this->dialogoTest = false;
+    }
+
     private function guardar(Prueba $prueba, int $apunteId, ?PruebaNota $nota, ?array $datos): void
     {
         if ($datos === null) {
@@ -215,9 +296,17 @@ class Notas extends Component
     {
         $prueba = Prueba::with(['asignatura.modulo', 'evaluacion.curso'])->findOrFail($this->pruebaId);
 
+        $apuntes = $this->apuntes($prueba);
+
+        // Lo que va saliendo en el diálogo del test mientras se escribe.
+        $respuestas = $prueba->es_test && $this->dialogoTest ? $this->respuestasTest($prueba) : null;
+
         return view('livewire.pruebas.notas', [
-            'prueba'  => $prueba,
-            'apuntes' => $this->apuntes($prueba),
+            'prueba'      => $prueba,
+            'apuntes'     => $apuntes,
+            'alumnoTest'  => $this->dialogoTest ? $apuntes->firstWhere('id', $this->testApunteId)?->alumno : null,
+            'enBlanco'    => $respuestas ? $prueba->puntuacion_maxima - array_sum($respuestas) : null,
+            'notaTest'    => $respuestas ? $prueba->notaTest(...$respuestas) : null,
         ]);
     }
 }

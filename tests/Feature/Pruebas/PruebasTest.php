@@ -1059,4 +1059,174 @@ class PruebasTest extends TestCase
             ->call('importar');
         $this->assertSame([[-1.0, -1.0], [-1.0, -1.0]], PruebaNota::orderBy('id')->get()->map(fn ($n) => [$n->nota, $n->nota_sobre_10])->all());
     }
+
+    /** Un test de 40 preguntas en el que cada 3 mal quitan una bien. */
+    private function crearTest40(): Prueba
+    {
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id)
+            ->set('nombre', 'Test 1')
+            ->set('fecha', '2026-10-10')
+            ->set('es_test', true)
+            ->assertSee('Preguntas en total')
+            ->assertDontSee('Nota sobre (puntuación máxima)')
+            ->set('puntuacion_maxima', '40')
+            ->set('incorrectas_por_correcta', '3')
+            ->set('peso', '20')
+            ->call('guardar')
+            ->assertHasNoErrors();
+
+        return Prueba::where('nombre', 'Test 1')->sole();
+    }
+
+    private function notaGuardada(): array
+    {
+        $nota = PruebaNota::sole();
+
+        return [$nota->nota, $nota->nota_sobre_10, $nota->aciertos, $nota->fallos];
+    }
+
+    public function test_el_test_se_define_en_el_formulario(): void
+    {
+        $prueba = $this->crearTest40();
+        $this->assertTrue($prueba->es_test);
+        $this->assertSame(40.0, $prueba->puntuacion_maxima);
+        $this->assertSame(3, $prueba->incorrectas_por_correcta);
+        $this->assertSame(Prueba::CALIFICACION_NUMERICA, $prueba->tipo_calificacion);
+
+        // Las preguntas son un entero, y lo que resta también.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $prueba->id)
+            ->assertSet('es_test', true)
+            ->assertSet('puntuacion_maxima', '40')
+            ->assertSet('incorrectas_por_correcta', '3')
+            ->set('puntuacion_maxima', '40,5')
+            ->set('incorrectas_por_correcta', '')
+            ->call('guardar')
+            ->assertHasErrors(['puntuacion_maxima', 'incorrectas_por_correcta']);
+
+        // Un test no puede tener partes.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id)
+            ->set('nombre', 'Tema con partes')
+            ->set('fecha', '2026-10-10')
+            ->set('es_test', true)
+            ->set('con_partes', true)
+            ->set('peso', '20')
+            ->call('guardar')
+            ->assertHasNoErrors();
+        $this->assertFalse(Prueba::where('nombre', 'Tema con partes')->sole()->es_test);
+    }
+
+    public function test_la_nota_del_test_sale_de_bien_y_mal_con_la_fraccion_exacta(): void
+    {
+        $prueba = $this->crearTest40();
+        $id = $this->apunte->id;
+
+        $notas = Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba])
+            ->assertSeeHtml("btn-test-{$id}")
+            ->call('abrirTest', $id)
+            ->assertSet('dialogoTest', true)
+            ->set('aciertos', '33')
+            ->set('fallos', '7')
+            ->assertSee('En blanco: 0')
+            ->assertSee('Nota: 30,67 sobre 40')
+            ->assertSee('7,67 sobre 10')
+            ->call('guardarTest')
+            ->assertHasNoErrors()
+            ->assertSet('dialogoTest', false)
+            ->assertSet("notas.{$id}.nota", '30,67')
+            ->assertSet("notas.{$id}.nota10", '7,67');
+
+        // 92/3 sobre 40 es 7,67 sobre 10, no 7,68 (lo que saldría de 30,67).
+        $this->assertSame([30.67, 7.67, 33, 7], $this->notaGuardada());
+
+        // Al volver a abrir, salen las bien y las mal guardadas.
+        $notas->call('abrirTest', $id)->assertSet('aciertos', '33')->assertSet('fallos', '7');
+
+        // Más respuestas que preguntas, o algo que no es un entero, no se guarda.
+        $notas->set('aciertos', '35')->set('fallos', '6')->call('guardarTest')->assertHasErrors(['fallos'])->assertSet('dialogoTest', true);
+        $notas->set('aciertos', '3,5')->call('guardarTest')->assertHasErrors(['aciertos']);
+        $this->assertSame([30.67, 7.67, 33, 7], $this->notaGuardada());
+
+        // Negativa, es 0.
+        $notas->set('aciertos', '2')->set('fallos', '9')->call('guardarTest')->assertHasNoErrors();
+        $this->assertSame([0.0, 0.0, 2, 9], $this->notaGuardada());
+
+        // Retocar la de 10 (a mano o con las flechas) no toca las bien y las mal.
+        $notas->call('abrirTest', $id)->set('aciertos', '20')->set('fallos', '2')->call('guardarTest');
+        $this->assertSame([19.33, 4.83, 20, 2], $this->notaGuardada());
+        $notas->call('redondear', $id, 1);
+        $this->assertSame([19.33, 5.0, 20, 2], $this->notaGuardada());
+        // Vaciar la de 10 vuelve a la calculada de bien y mal.
+        $notas->set("notas.{$id}.nota10", '');
+        $this->assertSame([19.33, 4.83, 20, 2], $this->notaGuardada());
+
+        // La nota a mano, o NP, ya no sale de bien y mal.
+        $notas->set("notas.{$id}.nota", '25');
+        $this->assertSame([25.0, 6.25, null, null], $this->notaGuardada());
+        $notas->call('abrirTest', $id)->assertSet('aciertos', '')->set('aciertos', '20')->set('fallos', '2')->call('guardarTest');
+        $notas->set("notas.{$id}.nota10", '-1');
+        $this->assertSame([-1.0, -1.0, null, null], $this->notaGuardada());
+    }
+
+    public function test_cambiar_las_preguntas_o_la_resta_recalcula_el_test(): void
+    {
+        $prueba = $this->crearTest40();
+        $id = $this->apunte->id;
+        Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba])
+            ->call('abrirTest', $id)->set('aciertos', '33')->set('fallos', '7')->call('guardarTest');
+
+        $formulario = fn () => Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])->call('editar', $prueba->id);
+
+        // Cada 4 mal quitan una: 33 − 7/4 = 31,25, sobre 10 7,81.
+        $formulario()->assertSee('se pierden las retocadas a mano')->set('incorrectas_por_correcta', '4')->call('guardar')->assertHasNoErrors();
+        $this->assertSame([31.25, 7.81, 33, 7], $this->notaGuardada());
+
+        // Menos preguntas que bien + mal, no.
+        $formulario()->set('puntuacion_maxima', '39')->call('guardar')->assertHasErrors(['puntuacion_maxima']);
+
+        // 50 preguntas: 31,25 sobre 50, 6,25 sobre 10.
+        $formulario()->set('puntuacion_maxima', '50')->call('guardar')->assertHasNoErrors();
+        $this->assertSame([31.25, 6.25, 33, 7], $this->notaGuardada());
+
+        // Con 0 las mal no restan.
+        $formulario()->set('incorrectas_por_correcta', '0')->call('guardar')->assertHasNoErrors();
+        $this->assertSame([33.0, 6.6, 33, 7], $this->notaGuardada());
+
+        // Deja de ser un test: la nota se queda, sin bien ni mal, y ya no hay botón.
+        $formulario()->set('es_test', false)->assertSee('Nota sobre (puntuación máxima)')->call('guardar')->assertHasNoErrors();
+        $this->assertSame([33.0, 6.6, null, null], $this->notaGuardada());
+        Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba->fresh()])
+            ->assertDontSeeHtml("btn-test-{$id}")
+            ->call('abrirTest', $id)
+            ->assertSet('dialogoTest', false);
+    }
+
+    public function test_importar_en_un_test_borra_bien_y_mal_y_el_zip_los_lleva(): void
+    {
+        Storage::fake('coms');
+        Storage::fake('local');
+
+        $prueba = $this->crearTest40();
+        Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba])
+            ->call('abrirTest', $this->apunte->id)->set('aciertos', '33')->set('fallos', '7')->call('guardarTest');
+
+        $zip = app(HorarioExportador::class)->exportar($this->horario);
+        Storage::disk('local')->put('tmp/horario.zip', Storage::disk('coms')->get($zip));
+        app(ImportadorZipHorario::class)->importar('tmp/horario.zip');
+
+        $copia = Prueba::where('id', '!=', $prueba->id)->sole();
+        $this->assertTrue($copia->es_test);
+        $this->assertSame(3, $copia->incorrectas_por_correcta);
+        $this->assertSame([33, 7], [$copia->notas()->sole()->aciertos, $copia->notas()->sole()->fallos]);
+
+        Livewire::test(ImportarNotas::class, ['pruebaId' => $prueba->id])
+            ->call('abrirModal')
+            ->set('texto', "Apelido(s),Nome,\"Cualificación/10,00\"\n\"García López\",Ana,5\n")
+            ->call('revisar')
+            ->call('importar');
+        $nota = $prueba->notas()->sole();
+        $this->assertSame([20.0, 5.0, null, null], [$nota->nota, $nota->nota_sobre_10, $nota->aciertos, $nota->fallos]);
+    }
 }

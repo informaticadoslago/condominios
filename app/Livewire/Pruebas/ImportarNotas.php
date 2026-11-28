@@ -224,7 +224,8 @@ class ImportarNotas extends Component
             foreach ($filas as $fila) {
                 PruebaNota::updateOrCreate(
                     ['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $fila['apunte_id']],
-                    ['nota' => $fila['nota_prueba'], 'nota_sobre_10' => $prueba->sobre10($fila['nota_prueba'])]
+                    // La nota importada no sale de las bien y las mal de un test: se quedan vacías.
+                    ['nota' => $fila['nota_prueba'], 'nota_sobre_10' => $prueba->sobre10($fila['nota_prueba']), 'aciertos' => null, 'fallos' => null]
                 );
             }
         });

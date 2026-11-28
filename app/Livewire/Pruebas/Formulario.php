@@ -39,6 +39,15 @@ class Formulario extends Component
     /** Cómo se califica (ver Prueba::CALIFICACION_*): con un número o con palabras. Con notas ya puestas no se cambia. */
     public $tipo_calificacion = Prueba::CALIFICACION_NUMERICA;
 
+    /**
+     * Prueba tipo test: se califica con un número, la puntuación máxima es el número de
+     * preguntas y la nota de cada alumno sale de sus bien y sus mal (ver Prueba::notaTest).
+     */
+    public bool $es_test = false;
+
+    /** En un test, cuántas mal quitan una bien (3: cada mal resta 1/3); 0, las mal no restan. */
+    public string $incorrectas_por_correcta = '3';
+
     /** Prueba con partes: sin puntuación máxima ni notas propias; su nota es la media de sus partes. */
     public bool $con_partes = false;
 
@@ -69,7 +78,14 @@ class Formulario extends Component
             'fecha'             => ['required', 'date'],
             // La prueba con partes no tiene puntuación máxima; a cambio, tiene nota mínima por parte.
             // Tampoco la escribe la que se califica con palabras: es siempre sobre 1.
-            'puntuacion_maxima' => $this->con_partes || ! $this->numerica() ? ['nullable'] : ['required', 'numeric', 'gt:0', 'max:9999.99'],
+            // En un test es el número de preguntas: un entero.
+            'puntuacion_maxima' => match (true) {
+                $this->con_partes || ! $this->numerica() => ['nullable'],
+                $this->es_test                            => ['required', 'integer', 'min:1', 'max:9999'],
+                default                                   => ['required', 'numeric', 'gt:0', 'max:9999.99'],
+            },
+            'es_test'           => ['boolean'],
+            'incorrectas_por_correcta' => $this->es_test ? ['required', 'integer', 'min:0', 'max:99'] : ['nullable'],
             'tipo_calificacion' => ['required', Rule::in(array_keys(Prueba::tiposCalificacion()))],
             'nota_minima'       => $this->con_partes ? ['required', 'numeric', 'min:0', 'max:10'] : ['nullable'],
             // Con peso 0 la prueba se ve con sus notas, pero no cuenta en ninguna media.
@@ -78,10 +94,10 @@ class Formulario extends Component
         ];
     }
 
-    /** Si lo elegido en el formulario es calificar con un número (una prueba con partes no elige). */
+    /** Si lo elegido en el formulario es calificar con un número (una prueba con partes y un test no eligen). */
     private function numerica(): bool
     {
-        return $this->con_partes || (int) $this->tipo_calificacion === Prueba::CALIFICACION_NUMERICA;
+        return $this->con_partes || $this->es_test || (int) $this->tipo_calificacion === Prueba::CALIFICACION_NUMERICA;
     }
 
     protected function messages()
@@ -94,6 +110,7 @@ class Formulario extends Component
             'date'     => 'La :attribute no es válida',
             'numeric'  => ':attribute debe ser un número',
             'gt'       => ':attribute debe ser mayor que cero',
+            'integer'  => ':attribute debe ser un número entero',
             'evaluacion_id.in'     => 'La evaluación no es válida',
             'tipo_calificacion.in' => 'El tipo de calificación no es válido',
         ];
@@ -105,7 +122,8 @@ class Formulario extends Component
             'evaluacion_id'     => __('evaluación'),
             'nombre'            => __('nombre'),
             'fecha'             => __('fecha'),
-            'puntuacion_maxima' => __('la puntuación máxima'),
+            'puntuacion_maxima' => $this->es_test ? __('el número de preguntas') : __('la puntuación máxima'),
+            'incorrectas_por_correcta' => __('cuántas incorrectas quitan una correcta'),
             'tipo_calificacion' => __('cómo se califica'),
             'nota_minima'       => __('la nota mínima'),
             'peso'              => __('el peso'),
@@ -119,7 +137,7 @@ class Formulario extends Component
     #[On('abrir-crear-prueba')]
     public function crear($evaluacionId = null, $pruebaId = null)
     {
-        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'peso', 'con_partes', 'nota_minima']);
+        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'es_test', 'incorrectas_por_correcta', 'peso', 'con_partes', 'nota_minima']);
         $this->evaluacion_id = $evaluacionId ?: '';
 
         if ($pruebaId) {
@@ -165,6 +183,9 @@ class Formulario extends Component
         // El «sobre 1» de la que se califica con palabras no se enseña: no lo ha escrito nadie.
         $this->puntuacion_maxima = $item->esNumerica() ? str_replace(',', '.', Prueba::numero($item->puntuacion_maxima)) : '';
         $this->tipo_calificacion = $item->tipo_calificacion;
+        $this->es_test = $item->es_test;
+        // Al marcar «tipo test» en una que no lo era, se propone el 3 de siempre.
+        $this->incorrectas_por_correcta = $item->es_test ? (string) $item->incorrectas_por_correcta : '3';
         $this->peso = str_replace(',', '.', Prueba::numero($item->peso));
         $this->con_partes = $item->con_partes;
         $this->nota_minima = str_replace(',', '.', Prueba::numero($item->nota_minima));
@@ -181,6 +202,7 @@ class Formulario extends Component
         $this->puntuacion_maxima = str_replace(',', '.', trim($this->puntuacion_maxima));
         $this->peso = str_replace(',', '.', trim($this->peso));
         $this->nota_minima = str_replace(',', '.', trim($this->nota_minima));
+        $this->incorrectas_por_correcta = trim($this->incorrectas_por_correcta);
 
         // Una parte no lleva partes, y va en la evaluación de su prueba.
         $contenedora = $this->contenedoraId ? $this->contenedoras()->find($this->contenedoraId) : null;
@@ -191,11 +213,16 @@ class Formulario extends Component
             $this->con_partes = false;
             $this->evaluacion_id = $contenedora->evaluacion_id;
         }
+        // Una prueba con partes no tiene notas propias: no puede ser un test.
+        if ($this->con_partes) {
+            $this->es_test = false;
+        }
 
         $data = $this->validate();
         $data['nombre'] = trim($data['nombre']);
         // Cada tipo de prueba guarda solo lo suyo.
-        $data['tipo_calificacion'] = $data['con_partes'] ? Prueba::CALIFICACION_NUMERICA : (int) $data['tipo_calificacion'];
+        $data['tipo_calificacion'] = $data['con_partes'] || $data['es_test'] ? Prueba::CALIFICACION_NUMERICA : (int) $data['tipo_calificacion'];
+        $data['incorrectas_por_correcta'] = $data['es_test'] ? (int) $data['incorrectas_por_correcta'] : 0;
         $data['puntuacion_maxima'] = match (true) {
             $data['con_partes']                                             => null,
             $data['tipo_calificacion'] !== Prueba::CALIFICACION_NUMERICA => 1,
@@ -239,6 +266,14 @@ class Formulario extends Component
                 return;
             }
 
+            // En un test, nadie puede tener más respuestas (bien + mal) que preguntas.
+            $masRespuestas = $data['es_test'] ? (int) $prueba->notas()->max(DB::raw('aciertos + fallos')) : 0;
+            if ($masRespuestas > (int) $data['puntuacion_maxima']) {
+                $this->addError('puntuacion_maxima', __('Hay alumnos con más respuestas (bien + mal) que preguntas (hasta :total).', ['total' => $masRespuestas]));
+
+                return;
+            }
+
             $notaMasAlta = $data['con_partes'] ? 0 : (float) $prueba->notas()->max('nota');
             if ($notaMasAlta > (float) $data['puntuacion_maxima']) {
                 $this->addError('puntuacion_maxima', __('Hay notas más altas que esa puntuación (hasta :nota).', ['nota' => Prueba::numero($notaMasAlta)]));
@@ -248,17 +283,27 @@ class Formulario extends Component
 
             DB::transaction(function () use ($prueba, $data) {
                 $cambiaMaxima = ! $data['con_partes'] && (float) $data['puntuacion_maxima'] !== $prueba->puntuacion_maxima;
+                $cambiaResta = $data['es_test'] && $data['incorrectas_por_correcta'] !== $prueba->incorrectas_por_correcta;
                 // Al dejar de ser «con partes», los retoques de la nota final ya no son de nada.
                 if ($prueba->con_partes && ! $data['con_partes']) {
                     $prueba->notas()->delete();
                 }
+                // Al dejar de ser un test, las notas se quedan, pero ya no salen de bien y mal.
+                if ($prueba->es_test && ! $data['es_test']) {
+                    $prueba->notas()->update(['aciertos' => null, 'fallos' => null]);
+                }
                 $prueba->update($data);
 
-                // Con otra puntuación máxima, las notas sobre 10 se recalculan todas: los
-                // retoques a mano se pierden (el formulario lo avisa).
-                if ($cambiaMaxima) {
+                // Con otra puntuación máxima, las notas sobre 10 se recalculan todas; en un
+                // test, las que salen de bien y mal se recalculan enteras, también si cambia
+                // lo que resta cada mal. Los retoques a mano se pierden (el formulario lo avisa).
+                if ($cambiaMaxima || $cambiaResta) {
                     foreach ($prueba->notas()->whereNotNull('nota')->get() as $nota) {
-                        $nota->update(['nota_sobre_10' => $prueba->sobre10($nota->nota)]);
+                        if ($prueba->es_test && $nota->aciertos !== null) {
+                            $nota->update($prueba->notaTest($nota->aciertos, $nota->fallos));
+                        } elseif ($cambiaMaxima) {
+                            $nota->update(['nota_sobre_10' => $prueba->sobre10($nota->nota)]);
+                        }
                     }
                 }
             });

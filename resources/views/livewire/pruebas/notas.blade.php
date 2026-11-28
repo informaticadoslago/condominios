@@ -4,7 +4,12 @@
     </x-slot>
     <x-slot name="subtitulo">
         {{ $prueba->asignatura->nombreConModulo() }} · {{ $prueba->evaluacion->curso->nombre }} · {{ $prueba->evaluacion->nombre }}
-        @if ($prueba->esNumerica())
+        @if ($prueba->es_test)
+            · {{ __('test de :preguntas preguntas', ['preguntas' => \App\Models\Prueba::numero($prueba->puntuacion_maxima)]) }}
+            · {{ $prueba->incorrectas_por_correcta > 0
+                ? __('cada :n incorrectas quitan una correcta', ['n' => $prueba->incorrectas_por_correcta])
+                : __('las incorrectas no restan') }}
+        @elseif ($prueba->esNumerica())
             · {{ __('sobre') }} {{ \App\Models\Prueba::numero($prueba->puntuacion_maxima) }}
         @else
             · {{ \App\Models\Prueba::tiposCalificacion()[$prueba->tipo_calificacion] }}
@@ -90,6 +95,9 @@
                 <p class="py-3 px-6 text-sm border-b">
                     {{ __('Cada nota se guarda al salir de su casilla. Al escribir la nota sobre :maxima se calcula la de 10; la de 10 se puede retocar a mano o con las flechas.', ['maxima' => \App\Models\Prueba::numero($prueba->puntuacion_maxima)]) }}
                     {{ __('Quien no se ha presentado lleva -1, que sale como NP.') }}
+                    @if ($prueba->es_test)
+                        {{ __('Con el botón de la derecha de cada nota, o pulsando + en la casilla, se escriben las preguntas bien y mal, y la nota se calcula sola (si sale negativa, es 0).') }}
+                    @endif
                 </p>
                 <table class="table-striped w-full table-auto text-sm text-left">
                     <thead class="font-medium border-b">
@@ -111,8 +119,23 @@
                                 </td>
                                 <td class="px-6 py-2">{{ $apunte->grupo }}</td>
                                 <td class="px-6 py-2">
-                                    <x-input id="nota-{{ $apunte->id }}" type="text" inputmode="decimal" class="w-24 !h-10 !px-3 !text-base"
-                                        wire:model.live.blur="notas.{{ $apunte->id }}.nota" />
+                                    <div class="flex items-center gap-1">
+                                        {{-- En un test, «+» en la casilla abre el diálogo de bien y mal (el «+»
+                                             global de Nuevo no actúa mientras se escribe en un campo). --}}
+                                        <x-input id="nota-{{ $apunte->id }}" type="text" inputmode="decimal" class="w-24 !h-10 !px-3 !text-base"
+                                            wire:model.live.blur="notas.{{ $apunte->id }}.nota"
+                                            :x-on:keydown="$prueba->es_test
+                                                ? 'if ($event.key === \'+\' && ! $event.ctrlKey && ! $event.metaKey && ! $event.altKey) { $event.preventDefault(); $wire.abrirTest('.$apunte->id.') }'
+                                                : null" />
+                                        @if ($prueba->es_test)
+                                            {{-- Fuera del orden de tabulación, como las flechas: tabulando se va de nota en nota. --}}
+                                            <button type="button" tabindex="-1" id="btn-test-{{ $apunte->id }}"
+                                                wire:click="abrirTest({{ $apunte->id }})"
+                                                class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Preguntas bien y mal (+)') }}">
+                                                <i class="fa-solid fa-list-check"></i>
+                                            </button>
+                                        @endif
+                                    </div>
                                     <x-input-error for="notas.{{ $apunte->id }}.nota" class="mt-1" />
                                 </td>
                                 <td class="px-6 py-2">
@@ -149,6 +172,51 @@
 
         @if ($prueba->esNumerica())
             @livewire('pruebas.importar-notas', ['pruebaId' => $prueba->id])
+        @endif
+
+        @if ($prueba->es_test)
+            {{-- Bien y mal de un alumno: la nota va saliendo mientras se escribe. Intro, como en
+                 el resto de la app, pasa de Bien a Mal, y en Mal guarda. --}}
+            <x-dosl.dialog-modal wire:model.live="dialogoTest" class="backdrop-blur" maxWidth="2xl">
+                <x-slot name="title">
+                    {{ __('Preguntas bien y mal') }}
+                </x-slot>
+                <x-slot name="subtitulo">
+                    {{ $alumnoTest?->nombreCompleto }}
+                </x-slot>
+
+                <x-slot name="content">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <x-label for="test-aciertos" :value="__('Bien')" />
+                            <x-input id="test-aciertos" class="block mt-1 w-full" type="text" inputmode="numeric" autofocus
+                                wire:model.live="aciertos" x-on:keydown.enter.prevent="document.getElementById('test-fallos').focus()" />
+                            <x-input-error for="aciertos" class="mt-2" />
+                        </div>
+                        <div>
+                            <x-label for="test-fallos" :value="__('Mal')" />
+                            <x-input id="test-fallos" class="block mt-1 w-full" type="text" inputmode="numeric"
+                                wire:model.live="fallos" wire:keydown.enter="guardarTest" />
+                            <x-input-error for="fallos" class="mt-2" />
+                        </div>
+                    </div>
+                    <p class="mt-4" id="test-resultado">
+                        @if ($notaTest)
+                            {{ __('En blanco: :blanco', ['blanco' => \App\Models\Prueba::numero($enBlanco)]) }}
+                            · {{ __('Nota: :nota sobre :maxima', ['nota' => \App\Models\Prueba::numero($notaTest['nota']), 'maxima' => \App\Models\Prueba::numero($prueba->puntuacion_maxima)]) }}
+                            · <strong>{{ __(':nota sobre 10', ['nota' => \App\Models\Prueba::numero($notaTest['nota_sobre_10'])]) }}</strong>
+                        @else
+                            {{ __('Escribe las bien y las mal (entre las dos, como mucho :preguntas).', ['preguntas' => \App\Models\Prueba::numero($prueba->puntuacion_maxima)]) }}
+                        @endif
+                    </p>
+                </x-slot>
+
+                <x-slot name="footer">
+                    <x-dosl.boton-cerrar accion="cerrarTest" />
+                    <button type="button" class="btn btn-guardar px-2" wire:click="guardarTest" id="btn-guardar-test"
+                        title="{{ __('Guardar') }}">{{ __('Guardar') }}</button>
+                </x-slot>
+            </x-dosl.dialog-modal>
         @endif
     </x-slot>
 </x-botonera-page>

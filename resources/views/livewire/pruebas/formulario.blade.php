@@ -1,4 +1,4 @@
-<x-dosl.dialog-modal wire:model.live="abrir" class="backdrop-blur" maxWidth="lg">
+<x-dosl.dialog-modal wire:model.live="abrir" class="backdrop-blur" maxWidth="4xl">
     <x-slot name="title">
         @if ($contenedoraId)
             {{ $itemId ? __('Modificar parte de :prueba', ['prueba' => $contenedoraNombre]) : __('Nueva parte de :prueba', ['prueba' => $contenedoraNombre]) }}
@@ -25,6 +25,18 @@
             <x-input id="pr-nombre" class="block mt-1 w-full" type="text" wire:model="nombre" maxlength="100" autofocus />
             <x-input-error for="nombre" class="mt-2" />
         </div>
+        {{-- Un test es una prueba con número y sin partes. Con notas de palabras ya puestas no
+             se marca: dejaría de calificarse con ellas. --}}
+        @unless ($con_partes)
+            <div class="mt-4">
+                <label class="flex items-center gap-2 text-sm cursor-pointer" for="pr-es-test">
+                    <input type="checkbox" id="pr-es-test" wire:model.live="es_test" class="rounded disabled:opacity-50"
+                        @disabled($tieneNotas && (int) $tipo_calificacion !== \App\Models\Prueba::CALIFICACION_NUMERICA) />
+                    {{ __('Prueba tipo test: la nota sale de las preguntas bien y mal de cada alumno') }}
+                </label>
+                <x-input-error for="es_test" class="mt-2" />
+            </div>
+        @endunless
         <div class="mt-4">
             <x-label for="pr-fecha" :value="__('Fecha')" />
             <x-input id="pr-fecha" class="block mt-1 w-full" type="date" wire:model="fecha" />
@@ -35,7 +47,7 @@
             <div class="mt-4">
                 <label class="flex items-center gap-2 text-sm cursor-pointer" for="pr-con-partes">
                     <input type="checkbox" id="pr-con-partes" wire:model.live="con_partes" class="rounded disabled:opacity-50"
-                        @disabled($tienePartes || $tieneNotas) />
+                        @disabled($tienePartes || $tieneNotas || $es_test) />
                     {{ __('Tiene partes (teoría, práctica…): su nota es la media de ellas') }}
                 </label>
                 <x-input-error for="con_partes" class="mt-2" />
@@ -47,7 +59,7 @@
                 <x-input id="pr-minima" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="nota_minima" placeholder="5" />
                 <x-input-error for="nota_minima" class="mt-2" />
             </div>
-        @else
+        @elseif (! $es_test)
             <div class="mt-4">
                 <x-label for="pr-calificacion" :value="__('Se califica con')" />
                 <x-select id="pr-calificacion" class="block mt-1 w-full py-3 disabled:opacity-50" wire:model.live="tipo_calificacion"
@@ -59,8 +71,9 @@
                 <x-input-error for="tipo_calificacion" class="mt-2" />
             </div>
         @endif
-        {{-- La que se califica con palabras no tiene puntuación máxima que escribir. --}}
-        @if (! $con_partes && $numerica)
+        {{-- La que se califica con palabras no tiene puntuación máxima que escribir, y la de un
+             test es el número de preguntas, que va debajo del peso. --}}
+        @if (! $con_partes && ! $es_test && $numerica)
             <div class="mt-4">
                 <x-label for="pr-maxima" :value="__('Nota sobre (puntuación máxima)')" />
                 <x-input id="pr-maxima" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="puntuacion_maxima" placeholder="30" />
@@ -77,6 +90,23 @@
             <x-input id="pr-peso" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="peso" placeholder="20" />
             <x-input-error for="peso" class="mt-2" />
         </div>
+        @if ($es_test && ! $con_partes)
+            <div class="mt-4">
+                <x-label for="pr-preguntas" :value="__('Preguntas en total')" />
+                <x-input id="pr-preguntas" class="block mt-1 w-full" type="text" inputmode="numeric" wire:model="puntuacion_maxima" placeholder="40" />
+                <x-input-error for="puntuacion_maxima" class="mt-2" />
+            </div>
+            <div class="mt-4">
+                <x-label for="pr-incorrectas" :value="__('Cada cuántas incorrectas se quita una correcta (3 = cada incorrecta resta 1/3; 0 = no restan)')" />
+                <x-input id="pr-incorrectas" class="block mt-1 w-full" type="text" inputmode="numeric" wire:model="incorrectas_por_correcta" placeholder="3" />
+                <x-input-error for="incorrectas_por_correcta" class="mt-2" />
+                @if ($tieneNotas)
+                    <p class="mt-2 text-sm text-red-600">
+                        {{ __('Esta prueba ya tiene notas: si cambias las preguntas o lo que resta cada incorrecta, se recalculan y se pierden las retocadas a mano.') }}
+                    </p>
+                @endif
+            </div>
+        @endif
     </x-slot>
 
     <x-slot name="footer">

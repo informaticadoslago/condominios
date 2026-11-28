@@ -55,6 +55,8 @@ class Prueba extends Model
         'fecha',
         'puntuacion_maxima',
         'tipo_calificacion',
+        'es_test',
+        'incorrectas_por_correcta',
         'peso',
         'con_partes',
         'nota_minima',
@@ -66,6 +68,8 @@ class Prueba extends Model
         'fecha'             => 'date',
         'puntuacion_maxima' => 'float',
         'tipo_calificacion' => 'integer',
+        'es_test'           => 'boolean',
+        'incorrectas_por_correcta' => 'integer',
         'peso'              => 'float',
         'con_partes'        => 'boolean',
         'nota_minima'       => 'float',
@@ -265,6 +269,29 @@ class Prueba extends Model
         }
 
         return $this->palabras()[$nota > 0 ? 0 : 1];
+    }
+
+    /**
+     * Los datos de la nota de un test (para guardarlos en PruebaNota): cada bien suma 1 y
+     * cada mal quita 1/n, con n = incorrectas_por_correcta (0: las mal no restan). Las dos
+     * notas salen de la fracción exacta, (bien × n − mal) / n, y solo se redondea al final:
+     * 33 bien y 7 mal de 40 con n = 3 son 92/3, que es 30,67 sobre 40 y 7,67 sobre 10 (de
+     * 30,67 saldría 7,6675). Si sale negativa, es 0.
+     *
+     * @return array{nota: float, nota_sobre_10: float, aciertos: int, fallos: int}
+     */
+    public function notaTest(int $aciertos, int $fallos): array
+    {
+        // Todo en enteros (en n-ésimos de punto) hasta la única división.
+        $n = max(1, $this->incorrectas_por_correcta);
+        $puntos = max(0, $aciertos * $n - ($this->incorrectas_por_correcta > 0 ? $fallos : 0));
+
+        return [
+            'nota'          => round($puntos / $n, 2),
+            'nota_sobre_10' => round($puntos * 10 / ($n * $this->puntuacion_maxima), 2),
+            'aciertos'      => $aciertos,
+            'fallos'        => $fallos,
+        ];
     }
 
     /** La nota sobre 10 que corresponde a una nota sobre la puntuación máxima; NP sigue siendo NP. */
