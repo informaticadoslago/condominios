@@ -42,6 +42,12 @@
     td.marca.mal { color: var(--mal); background: var(--malf); }
     .nota { color: var(--mal); font-weight: 600; }
     tfoot td { font-size: 12px; color: var(--suave); text-align: center; }
+    .estado { color: var(--suave); font-size: 12px; }
+    .estado.error { color: var(--mal); font-weight: 600; }
+    .conexion { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px;
+                padding: 8px 12px; border: 1px solid var(--mal); border-radius: 6px; background: var(--malf); }
+    .conexion[hidden] { display: none; }
+    code { font-size: 13px; }
 </style>
 </head>
 <body>
@@ -51,16 +57,21 @@
     Solo lo que las pruebas automáticas no ven: lo que depende de pulsar en la página, arrastrar, el aspecto o el PDF.
     Los cálculos, lo que se guarda, el ZIP y los borrados ya los comprueban las pruebas automáticas y no están aquí.
     <b>Nueva fecha</b> añade una columna; cada casilla va pasando de vacía a ✔ (bien), a ✘ (falla) y otra vez a vacía.
-    Las marcas se guardan en este navegador; <b>Exportar</b> las baja a un fichero por si se pierden.
+    Las marcas se guardan en <code>checklist-navegador-marcas.json</code>, en la misma carpeta que este fichero, y viajan con git.
+    Necesita Chrome o Edge. La primera vez que se abre desde una ruta (cada ordenador tiene la suya) hay que señalarle esa carpeta una vez;
+    al volver a abrirlo, Chrome puede pedir permiso con un clic.
     <b>Tipo</b>: «Automatizable» se podría probar con un navegador automático; «Manual» hay que mirarlo.
 </p>
+
+<div id="conexion" class="conexion" hidden>
+    <span id="conexion-texto"></span>
+    <button type="button" id="btn-conectar"></button>
+</div>
 
 <div class="barra">
     <input type="date" id="fecha-nueva">
     <button type="button" id="btn-nueva-fecha">Nueva fecha</button>
-    <button type="button" id="btn-exportar">Exportar marcas</button>
-    <button type="button" id="btn-importar">Importar marcas</button>
-    <input type="file" id="fichero-importar" accept="application/json" hidden>
+    <span id="estado-guardado" class="estado"></span>
 </div>
 
 <div class="envoltorio">
@@ -144,23 +155,157 @@
 </div>
 
 <script>
-(function () {
-    var CLAVE = 'checklist-navegador-doslago';
+(async function () {
+    // Las marcas van en un json junto a este HTML. Una página abierta con doble clic no puede
+    // escribir en una carpeta hasta que el usuario se la señala: se le pide una vez por cada
+    // ruta desde la que se abre (el Mac y Linux tienen la suya) y Chrome la recuerda, guardada
+    // en IndexedDB con la ruta de la carpeta como clave.
+    var FICHERO = 'checklist-navegador-marcas.json';
+    var CLAVE_ANTIGUA = 'checklist-navegador-doslago'; // marcas de antes, guardadas en el navegador
     var SIMBOLO = { bien: '✔', mal: '✘' };
+
+    var partes = decodeURIComponent(location.pathname).split('/');
+    var NOMBRE_HTML = partes.pop();
+    var NOMBRE_CARPETA = partes[partes.length - 1];
+    var RUTA_CARPETA = partes.join('/');
 
     // { fechas: ['2026-11-22', ...], marcas: { 'EV1|2026-11-22': 'bien' | 'mal' } }
     var estado = { fechas: [], marcas: {} };
+    var carpeta = null;   // la carpeta del HTML, ya con permiso para escribir
+    var cola = Promise.resolve();
 
-    function cargar() {
+    function aviso(texto, error) {
+        var el = document.getElementById('estado-guardado');
+        el.textContent = texto;
+        el.className = 'estado' + (error ? ' error' : '');
+    }
+
+    function pedirConexion(texto, boton) {
+        document.getElementById('conexion-texto').textContent = texto;
+        document.getElementById('btn-conectar').textContent = boton;
+        document.getElementById('conexion').hidden = false;
+    }
+
+    // --- La carpeta recordada para esta ruta, en IndexedDB ---
+
+    function baseDatos() {
+        return new Promise(function (ok, mal) {
+            var peticion = indexedDB.open('checklist-navegador', 1);
+            peticion.onupgradeneeded = function () { peticion.result.createObjectStore('carpetas'); };
+            peticion.onsuccess = function () { ok(peticion.result); };
+            peticion.onerror = function () { mal(peticion.error); };
+        });
+    }
+
+    async function carpetaRecordada() {
+        var bd = await baseDatos();
+        return new Promise(function (ok) {
+            var peticion = bd.transaction('carpetas').objectStore('carpetas').get(RUTA_CARPETA);
+            peticion.onsuccess = function () { ok(peticion.result || null); };
+            peticion.onerror = function () { ok(null); };
+        });
+    }
+
+    async function recordarCarpeta(handle) {
+        var bd = await baseDatos();
+        return new Promise(function (ok, mal) {
+            var tx = bd.transaction('carpetas', 'readwrite');
+            tx.objectStore('carpetas').put(handle, RUTA_CARPETA);
+            tx.oncomplete = ok;
+            tx.onerror = function () { mal(tx.error); };
+        });
+    }
+
+    // --- Leer y escribir el json ---
+
+    function ordenado(e) {
+        var marcas = {};
+        Object.keys(e.marcas).sort().forEach(function (k) { marcas[k] = e.marcas[k]; });
+        return { fechas: e.fechas.slice().sort(), marcas: marcas };
+    }
+
+    async function leer() {
         try {
-            var guardado = JSON.parse(localStorage.getItem(CLAVE) || 'null');
-            if (guardado && Array.isArray(guardado.fechas) && guardado.marcas) estado = guardado;
-        } catch (e) { /* sin almacenamiento: se trabaja sin guardar */ }
+            var texto = await (await (await carpeta.getFileHandle(FICHERO)).getFile()).text();
+            var leido = JSON.parse(texto || '{}');
+            return { fechas: Array.isArray(leido.fechas) ? leido.fechas : [], marcas: leido.marcas || {} };
+        } catch (e) {
+            if (e.name === 'NotFoundError') return { fechas: [], marcas: {} };
+            throw e;
+        }
     }
 
-    function guardar() {
-        try { localStorage.setItem(CLAVE, JSON.stringify(estado)); } catch (e) { /* idem */ }
+    async function escribir() {
+        var escritor = await (await carpeta.getFileHandle(FICHERO, { create: true })).createWritable();
+        await escritor.write(JSON.stringify(ordenado(estado), null, 2) + '\n');
+        await escritor.close();
+        aviso('Guardado a las ' + new Date().toLocaleTimeString());
     }
+
+    // Cada cambio se hace en cola, detrás de las lecturas y escrituras pendientes: así una
+    // marca puesta justo al volver a la pestaña no la pisa la relectura del fichero, y dos
+    // escrituras no se cruzan.
+    function cambiar(cambio) {
+        cola = cola.then(async function () {
+            if (cambio() === false) return;
+            pintar();
+            await escribir();
+        }).catch(function (e) {
+            aviso('No se ha podido guardar en ' + FICHERO + ': ' + e.message, true);
+        });
+    }
+
+    async function cargarDeLaCarpeta() {
+        estado = await leer();
+
+        // Las marcas que hubiera de antes en el navegador pasan al fichero, si este está vacío.
+        try {
+            var antiguas = JSON.parse(localStorage.getItem(CLAVE_ANTIGUA) || 'null');
+            if (antiguas && Array.isArray(antiguas.fechas) && antiguas.fechas.length && !estado.fechas.length) {
+                estado = { fechas: antiguas.fechas, marcas: antiguas.marcas || {} };
+                await escribir();
+            }
+            localStorage.removeItem(CLAVE_ANTIGUA);
+        } catch (e) { /* sin almacenamiento del navegador: no hay nada que pasar */ }
+
+        document.getElementById('conexion').hidden = true;
+        aviso('Marcas en ' + RUTA_CARPETA + '/' + FICHERO);
+        pintar();
+    }
+
+    // --- Conectar con la carpeta: elegirla la primera vez o dar permiso al volver ---
+
+    async function conectar() {
+        try {
+            var recordada = await carpetaRecordada();
+            if (recordada && await recordada.requestPermission({ mode: 'readwrite' }) === 'granted') {
+                carpeta = recordada;
+                return cargarDeLaCarpeta();
+            }
+
+            var elegida = await window.showDirectoryPicker({ id: 'checklist-navegador', mode: 'readwrite' });
+            var tieneElHtml = await elegida.getFileHandle(NOMBRE_HTML).then(function () { return true; }, function () { return false; });
+            if (elegida.name !== NOMBRE_CARPETA || !tieneElHtml) {
+                alert('Esa no es la carpeta de este checklist. Elige la carpeta «' + NOMBRE_CARPETA + '» que tiene ' + NOMBRE_HTML + ':\n' + RUTA_CARPETA);
+                return;
+            }
+            await recordarCarpeta(elegida);
+            carpeta = elegida;
+            await cargarDeLaCarpeta();
+        } catch (e) {
+            if (e.name !== 'AbortError') aviso('No se ha podido abrir la carpeta: ' + e.message, true);
+        }
+    }
+
+    // Sin carpeta no se marca: se perdería. Pulsar en la tabla también conecta.
+    function siConectado(accion) {
+        return function () {
+            if (carpeta) return accion.apply(this, arguments);
+            conectar();
+        };
+    }
+
+    // --- La tabla ---
 
     function fechaLegible(iso) {
         var p = iso.split('-');
@@ -179,13 +324,13 @@
             quitar.type = 'button';
             quitar.title = 'Quitar esta fecha';
             quitar.textContent = '×';
-            quitar.onclick = function () {
+            quitar.onclick = siConectado(function () {
                 if (!confirm('¿Quitar la columna del ' + fechaLegible(fecha) + ' con sus marcas?')) return;
-                estado.fechas = estado.fechas.filter(function (f) { return f !== fecha; });
-                Object.keys(estado.marcas).forEach(function (k) { if (k.endsWith('|' + fecha)) delete estado.marcas[k]; });
-                guardar();
-                pintar();
-            };
+                cambiar(function () {
+                    estado.fechas = estado.fechas.filter(function (f) { return f !== fecha; });
+                    Object.keys(estado.marcas).forEach(function (k) { if (k.endsWith('|' + fecha)) delete estado.marcas[k]; });
+                });
+            });
             th.appendChild(quitar);
             cabecera.appendChild(th);
         });
@@ -204,12 +349,12 @@
                 td.className = 'marca ' + marca;
                 td.textContent = SIMBOLO[marca] || '';
                 td.title = id + ' · ' + fechaLegible(fecha);
-                td.onclick = function () {
-                    var siguiente = { '': 'bien', bien: 'mal', mal: '' }[estado.marcas[clave] || ''];
-                    if (siguiente) estado.marcas[clave] = siguiente; else delete estado.marcas[clave];
-                    guardar();
-                    pintar();
-                };
+                td.onclick = siConectado(function () {
+                    cambiar(function () {
+                        var siguiente = { '': 'bien', bien: 'mal', mal: '' }[estado.marcas[clave] || ''];
+                        if (siguiente) estado.marcas[clave] = siguiente; else delete estado.marcas[clave];
+                    });
+                });
             });
         });
 
@@ -230,46 +375,42 @@
     document.getElementById('fecha-nueva').value = hoy.getFullYear() + '-'
         + String(hoy.getMonth() + 1).padStart(2, '0') + '-' + String(hoy.getDate()).padStart(2, '0');
 
-    document.getElementById('btn-nueva-fecha').onclick = function () {
+    document.getElementById('btn-nueva-fecha').onclick = siConectado(function () {
         var fecha = document.getElementById('fecha-nueva').value;
         if (!fecha) return;
-        if (estado.fechas.indexOf(fecha) !== -1) { alert('Esa fecha ya tiene columna.'); return; }
-        estado.fechas.push(fecha);
-        estado.fechas.sort();
-        guardar();
-        pintar();
-    };
-
-    document.getElementById('btn-exportar').onclick = function () {
-        var enlace = document.createElement('a');
-        enlace.href = URL.createObjectURL(new Blob([JSON.stringify(estado, null, 2)], { type: 'application/json' }));
-        enlace.download = 'checklist-navegador-marcas.json';
-        enlace.click();
-    };
-
-    document.getElementById('btn-importar').onclick = function () {
-        document.getElementById('fichero-importar').click();
-    };
-
-    document.getElementById('fichero-importar').onchange = function (e) {
-        var fichero = e.target.files[0];
-        if (!fichero) return;
-        fichero.text().then(function (texto) {
-            try {
-                var leido = JSON.parse(texto);
-                if (!Array.isArray(leido.fechas) || !leido.marcas) throw new Error();
-                estado = leido;
-                guardar();
-                pintar();
-            } catch (err) {
-                alert('El fichero no tiene marcas de este checklist.');
-            }
+        cambiar(function () {
+            if (estado.fechas.indexOf(fecha) !== -1) { alert('Esa fecha ya tiene columna.'); return false; }
+            estado.fechas.push(fecha);
+            estado.fechas.sort();
         });
-        e.target.value = '';
-    };
+    });
 
-    cargar();
+    document.getElementById('btn-conectar').onclick = conectar;
+
+    // Al volver a la pestaña se relee el fichero: puede haber cambiado con un git pull.
+    window.addEventListener('focus', function () {
+        if (!carpeta) return;
+        cola = cola.then(leer).then(function (leido) { estado = leido; pintar(); }).catch(function () {});
+    });
+
     pintar();
+
+    if (!window.showDirectoryPicker || !window.indexedDB) {
+        pedirConexion('Este navegador no puede guardar las marcas en la carpeta: ábrelo con Chrome o Edge.', 'Entendido');
+        document.getElementById('btn-conectar').onclick = function () { document.getElementById('conexion').hidden = true; };
+        return;
+    }
+
+    // Si Chrome ya tiene la carpeta y el permiso, se lee sin preguntar; si no, hace falta un clic.
+    var recordada = await carpetaRecordada().catch(function () { return null; });
+    if (recordada && await recordada.queryPermission({ mode: 'readwrite' }) === 'granted') {
+        carpeta = recordada;
+        await cargarDeLaCarpeta();
+    } else if (recordada) {
+        pedirConexion('Chrome pide permiso para leer y guardar las marcas en ' + RUTA_CARPETA + '.', 'Dar permiso');
+    } else {
+        pedirConexion('Para guardar las marcas, señala una vez la carpeta «' + NOMBRE_CARPETA + '» donde está este fichero: ' + RUTA_CARPETA, 'Elegir carpeta');
+    }
 })();
 </script>
 </body>
