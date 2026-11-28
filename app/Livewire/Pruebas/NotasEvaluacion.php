@@ -42,7 +42,7 @@ class NotasEvaluacion extends Component
         $this->evaluacionId = $evaluacion->id;
 
         foreach ($this->cuadro()->finales as $apunteId => $notas) {
-            $this->finales[$apunteId] = Prueba::numero($notas['final']);
+            $this->finales[$apunteId] = Prueba::nota($notas['final']);
         }
     }
 
@@ -59,21 +59,22 @@ class NotasEvaluacion extends Component
     {
         $this->resetValidation("finales.{$apunteId}");
 
-        $texto = str_replace(',', '.', trim((string) $valor));
-        if ($texto !== '' && ! (is_numeric($texto) && $texto >= 0 && $texto <= 10)) {
-            $this->addError("finales.{$apunteId}", __('Un número entre 0 y :maximo', ['maximo' => 10]));
+        $nota = Prueba::leerNota((string) $valor, 10);
+        if ($nota === false) {
+            $this->addError("finales.{$apunteId}", Prueba::errorNota(10));
 
             return;
         }
 
-        $this->retocar($apunteId, $texto === '' ? null : round((float) $texto, 2));
+        $this->retocar($apunteId, $nota);
     }
 
     /** Las flechas junto a la nota: al entero siguiente (+1) o al anterior (-1). */
     public function redondear($apunteId, int $sentido)
     {
         $final = $this->cuadro()->finales[$apunteId]['final'] ?? null;
-        if ($final === null) {
+        // Sobre un NP no hay entero al que ir.
+        if ($final === null || Prueba::esNp($final)) {
             return;
         }
 
@@ -103,7 +104,7 @@ class NotasEvaluacion extends Component
             EvaluacionNota::updateOrCreate($retoque, ['media' => $calculada, 'nota' => $nota]);
         }
 
-        $this->finales[$apunteId] = Prueba::numero($nota);
+        $this->finales[$apunteId] = Prueba::nota($nota);
     }
 
     public function render()

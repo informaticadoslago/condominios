@@ -27,6 +27,13 @@ class Prueba extends Model
         NOTA_CON_PARTE_SUSPENSA = 4;
 
     /**
+     * No presentado: en las pruebas numéricas, la nota -1 (en la nota y en la de 10), que se
+     * enseña como NP. En la media del alumno cuenta como 0, y si todo lo que tiene es NP la
+     * media es NP; en la media de una columna no cuenta.
+     */
+    const NP = -1;
+
+    /**
      * Cómo se califica. Las que no son numéricas son pruebas sobre 1: su nota es 1 o 0 (y
      * la de 10, 10 o 0) y se enseñan con palabras (ver notaVisible).
      *  - Apto / No apto: sin calificar no hay nota, como en las numéricas.
@@ -115,8 +122,9 @@ class Prueba extends Model
     /**
      * La nota sobre 10 de una prueba con partes para un alumno, a partir de sus notas
      * sobre 10 en cada parte ([id de la parte => nota o null]):
-     *  - sin nota en ninguna parte, no hay nota;
-     *  - la parte sin nota cuenta como 0;
+     *  - las partes de peso 0 no cuentan para nada (ni para el mínimo);
+     *  - sin nota en ninguna parte, no hay nota; con solo NP, es NP;
+     *  - la parte sin nota y la NP cuentan como 0;
      *  - es la media según el peso de cada parte, repartida entre el peso que haya (si
      *    las partes aún no suman 100, se pondera con lo que hay);
      *  - con alguna parte por debajo de la nota mínima, una media aprobada se queda en 4
@@ -126,17 +134,22 @@ class Prueba extends Model
      */
     public function mediaDePartes($partes, array $notas): ?float
     {
+        $partes = $partes->filter(fn (self $parte) => $parte->peso > 0);
         $pesoTotal = (float) $partes->sum('peso');
-        $conNota = $partes->filter(fn (self $parte) => ($notas[$parte->id] ?? null) !== null);
+        $conNota = $partes->map(fn (self $parte) => $notas[$parte->id] ?? null)->reject(fn ($nota) => $nota === null);
 
         if ($pesoTotal <= 0 || $conNota->isEmpty()) {
             return null;
         }
+        if ($conNota->every(fn ($nota) => self::esNp($nota))) {
+            return (float) self::NP;
+        }
 
-        $media = round($partes->sum(fn (self $parte) => (float) ($notas[$parte->id] ?? 0) * $parte->peso) / $pesoTotal, 2);
+        $valor = fn (self $parte) => self::valorEnMedia($notas[$parte->id] ?? null);
+        $media = round($partes->sum(fn (self $parte) => $valor($parte) * $parte->peso) / $pesoTotal, 2);
 
         $algunaPorDebajo = $this->nota_minima > 0
-            && $partes->contains(fn (self $parte) => (float) ($notas[$parte->id] ?? 0) < $this->nota_minima);
+            && $partes->contains(fn (self $parte) => $valor($parte) < $this->nota_minima);
 
         return $algunaPorDebajo && $media >= self::NOTA_APROBADO ? (float) self::NOTA_CON_PARTE_SUSPENSA : $media;
     }
@@ -245,7 +258,7 @@ class Prueba extends Model
     public function notaVisible(?float $nota): string
     {
         if ($this->esNumerica()) {
-            return self::numero($nota);
+            return self::nota($nota);
         }
         if ($nota === null && ! $this->esDeEntrega()) {
             return '';
@@ -254,10 +267,49 @@ class Prueba extends Model
         return $this->palabras()[$nota > 0 ? 0 : 1];
     }
 
-    /** La nota sobre 10 que corresponde a una nota sobre la puntuación máxima. */
+    /** La nota sobre 10 que corresponde a una nota sobre la puntuación máxima; NP sigue siendo NP. */
     public function sobre10(float $nota): float
     {
-        return round($nota * 10 / $this->puntuacion_maxima, 2);
+        return self::esNp($nota) ? (float) self::NP : round($nota * 10 / $this->puntuacion_maxima, 2);
+    }
+
+    public static function esNp(float|string|null $nota): bool
+    {
+        return $nota !== null && $nota !== '' && (float) $nota == self::NP;
+    }
+
+    /** Lo que vale una nota en la media del alumno: sin nota y NP, 0. */
+    public static function valorEnMedia(?float $nota): float
+    {
+        return self::esNp($nota) ? 0.0 : (float) $nota;
+    }
+
+    /** Una nota como se enseña: NP, o el número (ver numero). */
+    public static function nota(float|string|null $valor): string
+    {
+        return self::esNp($valor) ? __('NP') : self::numero($valor);
+    }
+
+    /**
+     * Una nota escrita a mano: '' → null; «7,5» → 7.5; «-1» o «NP» → NP; lo que no sea un
+     * número entre 0 y $maximo → false.
+     */
+    public static function leerNota(string $texto, float $maximo): float|false|null
+    {
+        $texto = str_replace(',', '.', trim($texto));
+
+        return match (true) {
+            $texto === ''                                                      => null,
+            strcasecmp($texto, 'NP') === 0 || (is_numeric($texto) && $texto == self::NP) => (float) self::NP,
+            is_numeric($texto) && $texto >= 0 && $texto <= $maximo             => round((float) $texto, 2),
+            default                                                            => false,
+        };
+    }
+
+    /** El error de una nota mal escrita (ver leerNota). */
+    public static function errorNota(float $maximo): string
+    {
+        return __('Un número entre 0 y :maximo, o -1 (NP) si no se ha presentado', ['maximo' => self::numero($maximo)]);
     }
 
     /** Un número sin ceros de más: 30 y no 30.00, 7,5 y no 7.50. */

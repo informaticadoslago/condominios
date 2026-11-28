@@ -53,14 +53,14 @@
                                 </td>
                                 @if ($columnas)
                                     @foreach ($columnas as $numero => $nombre)
-                                        <td @class(['py-2 px-3', 'bg-indigo-100 dark:bg-indigo-900 font-semibold' => $columna === $numero])>{{ \App\Models\Prueba::numero($fila['valores'][$numero] ?? null) }}</td>
+                                        <td @class(['py-2 px-3', 'bg-indigo-100 dark:bg-indigo-900 font-semibold' => $columna === $numero])>{{ \App\Models\Prueba::nota($fila['valores'][$numero] ?? null) }}</td>
                                     @endforeach
                                 @else
-                                    <td class="py-2 px-3">{{ \App\Models\Prueba::numero($fila['nota']) }}</td>
+                                    <td class="py-2 px-3">{{ \App\Models\Prueba::nota($fila['nota']) }}</td>
                                 @endif
                                 @if (! $columnas || $columna !== null)
-                                    <td class="py-2 px-3">{{ \App\Models\Prueba::numero($fila['nota_prueba']) }}</td>
-                                    <td class="py-2 px-3">{{ \App\Models\Prueba::numero($fila['nota_actual']) }}</td>
+                                    <td class="py-2 px-3">{{ \App\Models\Prueba::nota($fila['nota_prueba']) }}</td>
+                                    <td class="py-2 px-3">{{ \App\Models\Prueba::nota($fila['nota_actual']) }}</td>
                                 @endif
                             </tr>
                         @endforeach

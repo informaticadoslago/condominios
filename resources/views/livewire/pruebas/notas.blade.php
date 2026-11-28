@@ -89,6 +89,7 @@
                 </label>
                 <p class="py-3 px-6 text-sm border-b">
                     {{ __('Cada nota se guarda al salir de su casilla. Al escribir la nota sobre :maxima se calcula la de 10; la de 10 se puede retocar a mano o con las flechas.', ['maxima' => \App\Models\Prueba::numero($prueba->puntuacion_maxima)]) }}
+                    {{ __('Quien no se ha presentado lleva -1, que sale como NP.') }}
                 </p>
                 <table class="table-striped w-full table-auto text-sm text-left">
                     <thead class="font-medium border-b">
@@ -119,7 +120,8 @@
                                         <x-input id="nota10-{{ $apunte->id }}" type="text" inputmode="decimal" class="w-24 !h-10 !px-3 !text-base"
                                             x-bind:tabindex="saltarNota10 ? -1 : 0"
                                             wire:model.live.blur="notas.{{ $apunte->id }}.nota10" />
-                                        @if (($notas[$apunte->id]['nota10'] ?? '') !== '')
+                                        {{-- Sobre un NP no hay entero al que ir. --}}
+                                        @if (! in_array($notas[$apunte->id]['nota10'] ?? '', ['', \App\Models\Prueba::nota(\App\Models\Prueba::NP)], true))
                                             {{-- Fuera del orden de tabulación: tabulando se va de nota en nota. --}}
                                             <button type="button" tabindex="-1" id="btn-subir-nota-{{ $apunte->id }}"
                                                 wire:click="redondear({{ $apunte->id }}, 1)"

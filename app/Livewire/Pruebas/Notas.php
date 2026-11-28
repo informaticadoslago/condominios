@@ -84,8 +84,8 @@ class Notas extends Component
     private function pintar(int $apunteId, ?PruebaNota $nota): void
     {
         $this->notas[$apunteId] = [
-            'nota'   => Prueba::numero($nota?->nota),
-            'nota10' => Prueba::numero($nota?->nota_sobre_10),
+            'nota'   => Prueba::nota($nota?->nota),
+            'nota10' => Prueba::nota($nota?->nota_sobre_10),
             'valor'  => $this->deEntrega
                 ? (float) $nota?->nota > 0
                 : ($nota?->nota === null ? '' : ($nota->nota > 0 ? '1' : '0')),
@@ -101,18 +101,6 @@ class Notas extends Component
     private function apunteValido(Prueba $prueba, $apunteId): bool
     {
         return AsignaturaAlumno::where('asignatura_id', $prueba->asignatura_id)->whereKey($apunteId)->exists();
-    }
-
-    /** '' → null; «7,5» → 7.5; lo que no sea un número entre 0 y $maximo → false. */
-    private function leerNumero(string $texto, float $maximo): float|false|null
-    {
-        $texto = str_replace(',', '.', trim($texto));
-
-        if ($texto === '') {
-            return null;
-        }
-
-        return is_numeric($texto) && $texto >= 0 && $texto <= $maximo ? round((float) $texto, 2) : false;
     }
 
     /**
@@ -140,10 +128,10 @@ class Notas extends Component
         $this->resetValidation("notas.{$apunteId}.nota10");
 
         $maximo = $campo === 'nota' ? $prueba->puntuacion_maxima : 10;
-        $numero = $this->leerNumero((string) $valor, $maximo);
+        $numero = Prueba::leerNota((string) $valor, $maximo);
 
         if ($numero === false) {
-            $this->addError("notas.{$clave}", __('Un número entre 0 y :maximo', ['maximo' => Prueba::numero($maximo)]));
+            $this->addError("notas.{$clave}", Prueba::errorNota($maximo));
 
             return;
         }
@@ -151,17 +139,19 @@ class Notas extends Component
         $nota = PruebaNota::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $apunteId)->first();
 
         if ($campo === 'nota') {
-            // Tocar la nota sobre la puntuación máxima recalcula siempre la de 10.
+            // Tocar la nota sobre la puntuación máxima recalcula siempre la de 10 (NP, NP).
             $datos = $numero === null
                 ? null
                 : ['nota' => $numero, 'nota_sobre_10' => $prueba->sobre10($numero)];
         } else {
             // La de 10 a mano: se queda como se escribe. Vacía, vuelve a la calculada (o
             // desaparece la nota entera si tampoco hay nota sobre la puntuación máxima).
+            // NP en una casilla es NP en las dos; un número sobre un NP deja la otra vacía.
             $datos = match (true) {
-                $numero !== null    => ['nota' => $nota?->nota, 'nota_sobre_10' => $numero],
+                Prueba::esNp($numero) => ['nota' => $numero, 'nota_sobre_10' => $numero],
+                $numero !== null      => ['nota' => Prueba::esNp($nota?->nota) ? null : $nota?->nota, 'nota_sobre_10' => $numero],
                 $nota?->nota !== null => ['nota' => $nota->nota, 'nota_sobre_10' => $prueba->sobre10($nota->nota)],
-                default             => null,
+                default               => null,
             };
         }
 
@@ -194,7 +184,8 @@ class Notas extends Component
         $prueba = $this->prueba();
         $nota = PruebaNota::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $apunteId)->first();
 
-        if (! $nota || ! $prueba->esNumerica()) {
+        // Sobre un NP no hay entero al que ir.
+        if (! $nota || ! $prueba->esNumerica() || Prueba::esNp($nota->nota_sobre_10)) {
             return;
         }
 

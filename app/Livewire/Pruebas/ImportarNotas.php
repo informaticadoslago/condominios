@@ -157,7 +157,11 @@ class ImportarNotas extends Component
             return $fila + [
                 'alumno'      => $apunte?->alumno->nombreCompleto ?? $fila['texto'] ?? "{$fila['apellidos']}, {$fila['nombre']}",
                 'apunte_id'   => $apunte?->id,
-                'nota_prueba' => $fila['nota'] === null ? null : round($fila['nota'] * $prueba->puntuacion_maxima / $leido['maximo'], 2),
+                'nota_prueba' => match (true) {
+                    $fila['nota'] === null       => null,
+                    Prueba::esNp($fila['nota']) => (float) Prueba::NP,
+                    default                      => round($fila['nota'] * $prueba->puntuacion_maxima / $leido['maximo'], 2),
+                },
                 'nota_actual' => $apunte?->notas->first()?->nota,
             ];
         }, $leido['filas']);

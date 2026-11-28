@@ -76,25 +76,28 @@
                                 @foreach ($cuadro->columnas as $prueba)
                                     @php($nota = $cuadro->notas[$apunte->id][$prueba->id])
                                     <td @class(['px-4 py-2 text-right', 'text-gray-500' => $prueba->prueba_id])>
-                                        {{ $prueba->con_partes ? \App\Models\Prueba::numero($nota) : $prueba->notaVisible($nota) }}
+                                        {{ $prueba->con_partes ? \App\Models\Prueba::nota($nota) : $prueba->notaVisible($nota) }}
                                     </td>
                                 @endforeach
-                                <td class="px-4 py-2 text-right font-semibold">{{ \App\Models\Prueba::numero($final['calculada']) }}</td>
+                                <td class="px-4 py-2 text-right font-semibold">{{ \App\Models\Prueba::nota($final['calculada']) }}</td>
                                 <td class="px-6 py-2">
                                     @if ($final['calculada'] !== null)
                                         <div class="flex items-center gap-1">
                                             <x-input id="final-{{ $apunte->id }}" type="text" inputmode="decimal" class="w-24 !h-10 !px-3 !text-base"
                                                 wire:model.live.blur="finales.{{ $apunte->id }}" />
-                                            <button type="button" tabindex="-1" id="btn-subir-final-{{ $apunte->id }}"
-                                                wire:click="redondear({{ $apunte->id }}, 1)"
-                                                class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero siguiente') }}">
-                                                <i class="fa-solid fa-caret-up"></i>
-                                            </button>
-                                            <button type="button" tabindex="-1" id="btn-bajar-final-{{ $apunte->id }}"
-                                                wire:click="redondear({{ $apunte->id }}, -1)"
-                                                class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero anterior') }}">
-                                                <i class="fa-solid fa-caret-down"></i>
-                                            </button>
+                                            {{-- Sobre un NP no hay entero al que ir. --}}
+                                            @unless (\App\Models\Prueba::esNp($final['final']))
+                                                <button type="button" tabindex="-1" id="btn-subir-final-{{ $apunte->id }}"
+                                                    wire:click="redondear({{ $apunte->id }}, 1)"
+                                                    class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero siguiente') }}">
+                                                    <i class="fa-solid fa-caret-up"></i>
+                                                </button>
+                                                <button type="button" tabindex="-1" id="btn-bajar-final-{{ $apunte->id }}"
+                                                    wire:click="redondear({{ $apunte->id }}, -1)"
+                                                    class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero anterior') }}">
+                                                    <i class="fa-solid fa-caret-down"></i>
+                                                </button>
+                                            @endunless
                                         </div>
                                         <x-input-error for="finales.{{ $apunte->id }}" class="mt-1" />
                                     @endif

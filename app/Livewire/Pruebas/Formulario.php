@@ -72,7 +72,8 @@ class Formulario extends Component
             'puntuacion_maxima' => $this->con_partes || ! $this->numerica() ? ['nullable'] : ['required', 'numeric', 'gt:0', 'max:9999.99'],
             'tipo_calificacion' => ['required', Rule::in(array_keys(Prueba::tiposCalificacion()))],
             'nota_minima'       => $this->con_partes ? ['required', 'numeric', 'min:0', 'max:10'] : ['nullable'],
-            'peso'              => ['required', 'numeric', 'gt:0', 'max:100'],
+            // Con peso 0 la prueba se ve con sus notas, pero no cuenta en ninguna media.
+            'peso'              => ['required', 'numeric', 'min:0', 'max:100'],
             'con_partes'        => ['boolean'],
         ];
     }

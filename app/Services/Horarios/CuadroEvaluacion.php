@@ -18,8 +18,9 @@ use Illuminate\Support\Str;
  *
  * La nota de la evaluación es la media de las pruebas según su peso, con la misma regla
  * que la de una prueba con partes (ver Prueba::mediaDePartes) pero sin nota mínima:
- *  - sin nota en ninguna prueba, no hay nota;
- *  - la prueba sin nota cuenta como 0;
+ *  - las pruebas de peso 0 no cuentan para nada;
+ *  - sin nota en ninguna prueba, no hay nota; con solo NP, es NP;
+ *  - la prueba sin nota y la NP cuentan como 0;
  *  - si los pesos no suman 100, la media se reparte entre el peso que hay.
  * Las partes salen en el cuadro, pero cuentan a través de su prueba. La nota se puede
  * retocar a mano (EvaluacionNota) y el retoque vale mientras la media no cambie.
@@ -128,22 +129,28 @@ class CuadroEvaluacion
     /** La nota de la evaluación a partir de las notas sobre 10 de un alumno: ver arriba. */
     private function media(array $notas): ?float
     {
-        $conNota = $this->pruebas->filter(fn (Prueba $prueba) => ($notas[$prueba->id] ?? null) !== null);
+        // Las pruebas de peso 0 se ven, pero no cuentan: tampoco para tener nota. Con solo
+        // NP, la media es NP; si no, el NP cuenta como 0.
+        $cuentan = $this->pruebas->filter(fn (Prueba $prueba) => $prueba->peso > 0);
+        $conNota = $cuentan->map(fn (Prueba $prueba) => $notas[$prueba->id] ?? null)->reject(fn ($nota) => $nota === null);
 
         if ($this->sumaPesos <= 0 || $conNota->isEmpty()) {
             return null;
         }
+        if ($conNota->every(fn ($nota) => Prueba::esNp($nota))) {
+            return (float) Prueba::NP;
+        }
 
-        return round($this->pruebas->sum(fn (Prueba $prueba) => (float) ($notas[$prueba->id] ?? 0) * $prueba->peso) / $this->sumaPesos, 2);
+        return round($cuentan->sum(fn (Prueba $prueba) => Prueba::valorEnMedia($notas[$prueba->id] ?? null) * $prueba->peso) / $this->sumaPesos, 2);
     }
 
-    /** La media de lo que da $valor para cada alumno activo, sin contar a los que no tienen nota. */
+    /** La media de lo que da $valor para cada alumno activo, sin contar a los que no tienen nota ni los NP. */
     private function mediaDeColumna(callable $valor): ?float
     {
         $valores = $this->apuntes
             ->filter(fn (AsignaturaAlumno $a) => $a->estado_id == AsignaturaAlumno::ESTADO_ACTIVO)
             ->map(fn (AsignaturaAlumno $a) => $valor($a))
-            ->reject(fn ($nota) => $nota === null);
+            ->reject(fn ($nota) => $nota === null || Prueba::esNp($nota));
 
         return $valores->isEmpty() ? null : round($valores->avg(), 2);
     }

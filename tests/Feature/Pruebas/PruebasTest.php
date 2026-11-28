@@ -900,4 +900,163 @@ class PruebasTest extends TestCase
         $this->assertFalse(Evaluacion::whereKey($this->segunda->id)->exists());
         $this->assertSame(1, EvaluacionNota::count());
     }
+
+    private function np(Prueba $prueba, AsignaturaAlumno $apunte): void
+    {
+        PruebaNota::updateOrCreate(
+            ['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $apunte->id],
+            ['nota' => Prueba::NP, 'nota_sobre_10' => Prueba::NP]
+        );
+    }
+
+    public function test_el_np_se_escribe_como_menos_1_y_el_0_es_una_nota(): void
+    {
+        $this->prueba('Tema 1', $this->primera, '2026-10-10');
+        $prueba = Prueba::firstOrFail();
+        $id = $this->apunte->id;
+
+        $notas = Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba])
+            ->assertSee('Quien no se ha presentado lleva -1')
+            ->set("notas.{$id}.nota", '-1')
+            ->assertSet("notas.{$id}.nota", 'NP')
+            ->assertSet("notas.{$id}.nota10", 'NP')
+            ->assertDontSeeHtml("btn-subir-nota-{$id}");
+        $this->assertSame([-1.0, -1.0], [PruebaNota::firstOrFail()->nota, PruebaNota::firstOrFail()->nota_sobre_10]);
+
+        // Las flechas no hacen nada sobre un NP.
+        $notas->call('redondear', $id, 1)->assertSet("notas.{$id}.nota10", 'NP');
+
+        // Un número en la de 10 sobre un NP deja la otra vacía; NP en la de 10, NP en las dos.
+        $notas->set("notas.{$id}.nota10", '7')->assertSet("notas.{$id}.nota", '')->assertSet("notas.{$id}.nota10", '7');
+        $notas->set("notas.{$id}.nota10", 'np')->assertSet("notas.{$id}.nota", 'NP')->assertSet("notas.{$id}.nota10", 'NP');
+
+        // Con otra puntuación máxima, el NP sigue siendo NP.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $prueba->id)->set('puntuacion_maxima', '40')->call('guardar')->assertHasNoErrors();
+        $this->assertSame(-1.0, PruebaNota::firstOrFail()->nota_sobre_10);
+
+        // El 0 es una nota, distinta de vacío; otro negativo no vale.
+        $notas->set("notas.{$id}.nota", '0')->assertSet("notas.{$id}.nota", '0')->assertSet("notas.{$id}.nota10", '0');
+        $this->assertSame(0.0, PruebaNota::firstOrFail()->nota_sobre_10);
+        $notas->set("notas.{$id}.nota", '-2')->assertHasErrors(["notas.{$id}.nota"])->assertSee('o -1 (NP)');
+        $this->assertSame(0.0, PruebaNota::firstOrFail()->nota);
+    }
+
+    public function test_el_np_cuenta_0_en_la_media_del_alumno_y_no_cuenta_en_la_de_la_columna(): void
+    {
+        $this->prueba('Tema 1', $this->primera, '2026-10-10');
+        $this->prueba('Tema 2', $this->primera, '2026-10-20');
+        [$tema1, $tema2] = [Prueba::where('nombre', 'Tema 1')->firstOrFail(), Prueba::where('nombre', 'Tema 2')->firstOrFail()];
+        $ana = $this->apunte;
+        $bea = $this->alumno('Bea', 'Álvarez');
+        // Ana: NP y nada → NP; Bea: NP y 8 → 4.
+        $this->np($tema1, $ana);
+        $this->np($tema1, $bea);
+        $this->nota($tema2, 8, $bea);
+
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $this->assertSame(['calculada' => -1.0, 'final' => -1.0, 'retocada' => false], $cuadro->finales[$ana->id]);
+        $this->assertSame(4.0, $cuadro->finales[$bea->id]['calculada']);
+        $this->assertSame([$tema1->id => null, $tema2->id => 8.0], $cuadro->medias);
+        $this->assertSame(4.0, $cuadro->mediaCalculada);
+
+        $pantalla = Livewire::test(NotasEvaluacion::class, ['asignatura' => $this->mates, 'evaluacion' => $this->primera])
+            ->assertSet("finales.{$ana->id}", 'NP')
+            ->assertSet("finales.{$bea->id}", '4')
+            ->assertDontSeeHtml("btn-subir-final-{$ana->id}")
+            ->assertSeeHtml("btn-subir-final-{$bea->id}")
+            ->call('redondear', $ana->id, 1)
+            ->assertSet("finales.{$ana->id}", 'NP');
+
+        // El NP de la evaluación se puede retocar a mano (p. ej. a 1).
+        $pantalla->set("finales.{$ana->id}", '1')->assertHasNoErrors()->assertSet("finales.{$ana->id}", '1');
+        $this->assertSame(['media' => -1.0, 'nota' => 1.0], EvaluacionNota::where('asignatura_alumno_id', $ana->id)->firstOrFail()->only(['media', 'nota']));
+        $this->assertSame(['calculada' => -1.0, 'final' => 1.0, 'retocada' => true], (new CuadroEvaluacion($this->mates, $this->primera))->finales[$ana->id]);
+
+        // En el PDF, NP.
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $html = view('pdf.pruebas-notas', [
+            'cuadro'       => $cuadro,
+            'hojas'        => [['columnas' => $cuadro->columnas->concat(['calculada', 'final']), 'apuntes' => $cuadro->apuntes, 'medias' => true]],
+            'anchoAlumno'  => 76,
+            'anchoColumna' => 16.3,
+        ])->render();
+        $this->assertMatchesRegularExpression('#García López, Ana.*?<td class="nota">NP</td>\s*<td class="nota"></td>\s*<td class="nota final">NP</td>\s*<td class="nota final">1</td>#s', $html);
+
+        // En una prueba con partes, igual: solo NP es NP; el NP cuenta 0 (también para el mínimo).
+        [$ud1, $teoria, $practica] = $this->ud1ConPartes();
+        $this->np($teoria, $ana);
+        $this->np($teoria, $bea);
+        $this->nota($practica, 10, $bea);
+        $finales = $ud1->notasFinales();
+        $this->assertSame(-1.0, $finales[$ana->id]['final']);
+        $this->assertSame(4.0, $finales[$bea->id]['final']);
+        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $ud1])
+            ->assertSet("finales.{$ana->id}", 'NP')
+            ->assertSeeInOrder(['García López, Ana', 'NP', '0'])
+            // Con media NP no se mira el mínimo; Bea (NP y 10 → 4) lleva en rojo el NP.
+            ->assertSeeInOrder(['Álvarez Ruiz, Bea', 'text-red-600', 'NP', 'García López, Ana'])
+            ->assertDontSeeHtml("btn-subir-final-{$ana->id}");
+    }
+
+    public function test_una_prueba_de_peso_0_se_ve_pero_no_cuenta(): void
+    {
+        $this->prueba('Tema 1', $this->primera, '2026-10-10')->assertHasNoErrors();
+        $this->prueba('Repaso', $this->primera, '2026-10-20', peso: '0')->assertHasNoErrors();
+        $this->prueba('Otra', $this->primera, '2026-10-21', peso: '-1')->assertHasErrors(['peso']);
+        [$tema1, $repaso] = [Prueba::where('nombre', 'Tema 1')->firstOrFail(), Prueba::where('nombre', 'Repaso')->firstOrFail()];
+        $this->assertSame(0.0, $repaso->peso);
+        $ana = $this->apunte;
+        $bea = $this->alumno('Bea', 'Álvarez');
+        // Ana solo tiene nota en la de peso 0: no tiene nota de evaluación. Bea: 6 y 10 → 6.
+        $this->nota($repaso, 2, $ana);
+        $this->nota($tema1, 6, $bea);
+        $this->nota($repaso, 10, $bea);
+
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $this->assertNull($cuadro->finales[$ana->id]['calculada']);
+        $this->assertSame(6.0, $cuadro->finales[$bea->id]['calculada']);
+        $this->assertSame([$tema1->id => 6.0, $repaso->id => 6.0], $cuadro->medias);
+
+        // Una parte de peso 0 tampoco cuenta para el mínimo: 8, 8 y un 2 en la de peso 0 → 8.
+        [$ud1, $teoria, $practica] = $this->ud1ConPartes();
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id, $ud1->id)
+            ->set('nombre', 'UD1 Extra')->set('fecha', '2026-10-20')->set('puntuacion_maxima', '10')->set('peso', '0')
+            ->call('guardar')->assertHasNoErrors();
+        $extra = Prueba::where('nombre', 'UD1 Extra')->firstOrFail();
+        $this->nota($teoria, 8, $bea);
+        $this->nota($practica, 8, $bea);
+        $this->nota($extra, 2, $bea);
+        $this->nota($extra, 2, $ana);
+        $finales = $ud1->notasFinales();
+        $this->assertSame(8.0, $finales[$bea->id]['final']);
+        $this->assertNull($finales[$ana->id]['final']);
+        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $ud1])
+            ->assertDontSeeHtml('text-red-600');
+    }
+
+    public function test_importar_np(): void
+    {
+        $this->prueba('Tema 1', $this->primera, '2026-10-10');
+        $prueba = Prueba::firstOrFail();
+        $bea = $this->alumno('Bea', 'Álvarez');
+
+        $csv = "Apelido(s),Nome,\"Cualificación/10,00\"\n\"García López\",Ana,NP\n\"Álvarez Ruiz\",Bea,-1\n";
+        $this->assertSame([-1.0, -1.0], array_column(app(\App\Services\Horarios\LectorNotasCsv::class)->leer($csv)['filas'], 'nota'));
+        $this->assertSame([null, null], array_column(app(\App\Services\Horarios\LectorNotasCsv::class)->leer($csv)['filas'], 'error'));
+
+        $listado = "Ana García López\nana@example.com\nNP\n7,00\nBea Álvarez Ruiz\nbea@example.com\n-1\n-\n";
+        $leido = app(\App\Services\Horarios\LectorNotasListado::class)->leer($listado);
+        $this->assertSame([1 => -1.0, 2 => 7.0], $leido['filas'][0]['valores']);
+        $this->assertSame([1 => -1.0, 2 => null], $leido['filas'][1]['valores']);
+
+        Livewire::test(ImportarNotas::class, ['pruebaId' => $prueba->id])
+            ->call('abrirModal')
+            ->set('texto', $csv)
+            ->call('revisar')
+            ->assertHasNoErrors()
+            ->call('importar');
+        $this->assertSame([[-1.0, -1.0], [-1.0, -1.0]], PruebaNota::orderBy('id')->get()->map(fn ($n) => [$n->nota, $n->nota_sobre_10])->all());
+    }
 }

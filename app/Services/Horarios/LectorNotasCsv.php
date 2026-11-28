@@ -2,6 +2,8 @@
 
 namespace App\Services\Horarios;
 
+use App\Models\Prueba;
+
 /**
  * Saca las notas de un CSV pegado como texto, con una primera línea de cabeceras y una
  * línea por alumno:
@@ -11,7 +13,7 @@ namespace App\Services\Horarios;
  *
  * Solo usa tres columnas, que busca por su cabecera: apellidos, nombre y calificación.
  * La puntuación máxima sale de la cabecera de la calificación («/10,00»). Las líneas sin
- * nombre (la de la media) se saltan.
+ * nombre (la de la media) se saltan. Una calificación «NP» o «-1» es un no presentado.
  */
 class LectorNotasCsv
 {
@@ -62,6 +64,7 @@ class LectorNotasCsv
                 'nota'      => $nota,
                 'error'     => match (true) {
                     $nota === null                => __('Sin nota'),
+                    Prueba::esNp($nota)           => null,
                     $nota < 0 || $nota > $maximo => __('Nota fuera de rango'),
                     default                       => null,
                 },
@@ -94,11 +97,15 @@ class LectorNotasCsv
         return trim(preg_replace('/\s+/u', ' ', (string) $texto));
     }
 
-    /** «8,50» → 8.5; lo que no sea un número («-», vacío) → null. */
+    /** «8,50» → 8.5; «NP» → NP (-1); lo que no sea un número («-», vacío) → null. */
     private function numero(string $texto): ?float
     {
         $texto = str_replace(',', '.', trim($texto));
 
-        return is_numeric($texto) ? (float) $texto : null;
+        return match (true) {
+            strcasecmp($texto, 'NP') === 0 => (float) Prueba::NP,
+            is_numeric($texto)             => (float) $texto,
+            default                        => null,
+        };
     }
 }

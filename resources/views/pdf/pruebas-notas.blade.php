@@ -90,12 +90,12 @@
                     </td>
                     @foreach ($hoja['columnas'] as $columna)
                         @if (is_string($columna))
-                            <td class="nota final">{{ \App\Models\Prueba::numero($cuadro->finales[$apunte->id][$columna]) }}</td>
+                            <td class="nota final">{{ \App\Models\Prueba::nota($cuadro->finales[$apunte->id][$columna]) }}</td>
                         @else
                             {{-- De la prueba con partes, la nota final (la media de sus partes o su retoque). --}}
                             @php($nota = $cuadro->notas[$apunte->id][$columna->id])
                             <td @class(['nota', 'palabra' => ! $columna->con_partes && ! $columna->esNumerica()])>{{ $columna->con_partes
-                                ? \App\Models\Prueba::numero($nota)
+                                ? \App\Models\Prueba::nota($nota)
                                 : $columna->notaVisible($nota) }}</td>
                         @endif
                     @endforeach

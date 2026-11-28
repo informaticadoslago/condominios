@@ -2,6 +2,8 @@
 
 namespace App\Services\Horarios;
 
+use App\Models\Prueba;
+
 /**
  * Saca las notas de un listado de calificaciones copiado de la pantalla y pegado como
  * texto, un dato por línea:
@@ -19,7 +21,7 @@ namespace App\Services\Horarios;
  * Si delante del primer alumno vienen las cabeceras, una por línea, las últimas son los
  * nombres de las columnas de notas (las primeras son nombre, correo…), con el tipo de
  * actividad pegado delante: «ProbaExamen TEST - UD1», «TarefaExamen UD1 - Cuestiones».
- * Sin cabeceras, la columna se llama por su número.
+ * Sin cabeceras, la columna se llama por su número. Una nota «NP» o «-1» es un no presentado.
  */
 class LectorNotasListado
 {
@@ -51,7 +53,11 @@ class LectorNotasListado
             $valores = [];
             for ($j = $i + 1; isset($lineas[$j]) && $this->esValor($lineas[$j]); $j++) {
                 // La primera columna es la 1.
-                $valores[$j - $i] = $lineas[$j] === '-' ? null : (float) str_replace(',', '.', $lineas[$j]);
+                $valores[$j - $i] = match (true) {
+                    $lineas[$j] === '-'                  => null,
+                    strcasecmp($lineas[$j], 'NP') === 0 => (float) Prueba::NP,
+                    default                              => (float) str_replace(',', '.', $lineas[$j]),
+                };
             }
 
             $primera ??= $i - 1;
@@ -79,6 +85,6 @@ class LectorNotasListado
 
     private function esValor(string $linea): bool
     {
-        return $linea === '-' || preg_match('/^\d+([.,]\d+)?$/', $linea);
+        return $linea === '-' || preg_match('/^(\d+([.,]\d+)?|-1|NP)$/i', $linea);
     }
 }

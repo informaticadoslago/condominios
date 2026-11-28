@@ -54,6 +54,8 @@
                     <tbody class="divide-y">
                         @foreach ($apuntes as $apunte)
                             @php($delAlumno = $notas[$apunte->id] ?? null)
+                            {{-- El mínimo solo se mira si hay media de verdad (ni vacía ni NP). --}}
+                            @php($conMinimo = $delAlumno && $prueba->nota_minima > 0 && $delAlumno['calculada'] !== null && ! \App\Models\Prueba::esNp($delAlumno['calculada']))
                             <tr wire:key="final-{{ $apunte->id }}">
                                 <td class="px-6 py-2">
                                     {{ $apunte->alumno->nombreCompleto }}
@@ -64,8 +66,8 @@
                                 <td class="px-6 py-2">{{ $apunte->grupo }}</td>
                                 @foreach ($partes as $parte)
                                     @php($nota = $delAlumno['partes'][$parte->id] ?? null)
-                                    {{-- En rojo, la que no llega al mínimo (también la que falta, que cuenta como 0). --}}
-                                    <td @class(['px-6 py-2 text-right', 'text-red-600' => $delAlumno && $prueba->nota_minima > 0 && (float) $nota < $prueba->nota_minima])>
+                                    {{-- En rojo, la que no llega al mínimo (también la que falta y la NP, que cuentan como 0); la de peso 0 no cuenta. --}}
+                                    <td @class(['px-6 py-2 text-right', 'text-red-600' => $conMinimo && $parte->peso > 0 && \App\Models\Prueba::valorEnMedia($nota) < $prueba->nota_minima])>
                                         {{-- La parte que no es numérica, con su palabra; sin calificar, vacía (aunque cuente como 0). --}}
                                         {{ $delAlumno ? $parte->notaVisible($parte->esNumerica() ? ($nota ?? 0) : $nota) : '' }}
                                     </td>
@@ -75,18 +77,21 @@
                                         <div class="flex items-center gap-1">
                                             <x-input id="final-{{ $apunte->id }}" type="text" inputmode="decimal" class="w-24 !h-10 !px-3 !text-base"
                                                 wire:model.live.blur="finales.{{ $apunte->id }}" />
-                                            <button type="button" tabindex="-1" id="btn-subir-final-{{ $apunte->id }}"
-                                                wire:click="redondear({{ $apunte->id }}, 1)"
-                                                class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero siguiente') }}">
-                                                <i class="fa-solid fa-caret-up"></i>
-                                            </button>
-                                            <button type="button" tabindex="-1" id="btn-bajar-final-{{ $apunte->id }}"
-                                                wire:click="redondear({{ $apunte->id }}, -1)"
-                                                class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero anterior') }}">
-                                                <i class="fa-solid fa-caret-down"></i>
-                                            </button>
+                                            {{-- Sobre un NP no hay entero al que ir. --}}
+                                            @unless (\App\Models\Prueba::esNp($delAlumno['final']))
+                                                <button type="button" tabindex="-1" id="btn-subir-final-{{ $apunte->id }}"
+                                                    wire:click="redondear({{ $apunte->id }}, 1)"
+                                                    class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero siguiente') }}">
+                                                    <i class="fa-solid fa-caret-up"></i>
+                                                </button>
+                                                <button type="button" tabindex="-1" id="btn-bajar-final-{{ $apunte->id }}"
+                                                    wire:click="redondear({{ $apunte->id }}, -1)"
+                                                    class="px-2 text-gray-500 hover:text-gray-800" title="{{ __('Al entero anterior') }}">
+                                                    <i class="fa-solid fa-caret-down"></i>
+                                                </button>
+                                            @endunless
                                             @if ($delAlumno['retocada'])
-                                                <span class="text-xs text-gray-500" title="{{ __('Retocada a mano') }}">({{ __('media') }} {{ \App\Models\Prueba::numero($delAlumno['calculada']) }})</span>
+                                                <span class="text-xs text-gray-500" title="{{ __('Retocada a mano') }}">({{ __('media') }} {{ \App\Models\Prueba::nota($delAlumno['calculada']) }})</span>
                                             @endif
                                         </div>
                                         <x-input-error for="finales.{{ $apunte->id }}" class="mt-1" />
