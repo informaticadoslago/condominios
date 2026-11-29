@@ -179,14 +179,34 @@ class PruebasTest extends TestCase
         $this->prueba('Tema 1', $this->primera, '2026-10-10');
         $prueba = Prueba::firstOrFail();
         PruebaNota::create(['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $this->apunte->id, 'nota' => 20, 'nota_sobre_10' => 7]);
+        $bea = $this->alumno('Bea', 'Álvarez');
+        PruebaNota::create(['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $bea->id, 'nota' => 12, 'nota_sobre_10' => 4]);
 
-        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+        // Una nota más alta que la nueva puntuación no bloquea: se enseña, y si se acepta se borra.
+        $formulario = Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
             ->call('editar', $prueba->id)
             ->assertSet('tieneNotas', true)
             ->assertSee('se pierden las retocadas a mano')
             ->set('puntuacion_maxima', '15')
             ->call('guardar')
-            ->assertHasErrors(['puntuacion_maxima']);
+            ->assertHasNoErrors()
+            ->assertSet('abrir', true)
+            ->assertSee('García López, Ana (nota 20)')
+            ->assertDontSee('Álvarez Ruiz, Bea')
+            ->assertSee('Aceptar y borrar la nota');
+        $this->assertSame(30.0, $prueba->fresh()->puntuacion_maxima);
+        $this->assertSame(2, PruebaNota::count());
+
+        // Tocar el formulario quita el aviso: hay que volver a guardar para verlo.
+        $formulario->set('puntuacion_maxima', '10')->assertSet('notasQueNoCaben', [])
+            ->call('guardar', true)
+            ->assertSee('Aceptar y borrar 2 notas');
+        $this->assertSame(2, PruebaNota::count());
+
+        $formulario->set('puntuacion_maxima', '15')->call('guardar')->call('guardar', true)->assertSet('abrir', false);
+        $this->assertSame(15.0, $prueba->fresh()->puntuacion_maxima);
+        $this->assertSame([$bea->id], PruebaNota::pluck('asignatura_alumno_id')->all());
+        $this->assertSame(8.0, PruebaNota::sole()->nota_sobre_10);
 
         Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
             ->call('editar', $prueba->id)
@@ -194,7 +214,7 @@ class PruebasTest extends TestCase
             ->call('guardar')
             ->assertHasNoErrors();
 
-        $this->assertSame(5.0, PruebaNota::firstOrFail()->nota_sobre_10);
+        $this->assertSame(3.0, PruebaNota::firstOrFail()->nota_sobre_10);
     }
 
     public function test_lo_que_tiene_notas_o_pruebas_no_se_borra(): void
@@ -1183,8 +1203,10 @@ class PruebasTest extends TestCase
         $formulario()->assertSee('se pierden las retocadas a mano')->set('incorrectas_por_correcta', '4')->call('guardar')->assertHasNoErrors();
         $this->assertSame([31.25, 7.81, 33, 7], $this->notaGuardada());
 
-        // Menos preguntas que bien + mal, no.
-        $formulario()->set('puntuacion_maxima', '39')->call('guardar')->assertHasErrors(['puntuacion_maxima']);
+        // Menos preguntas que bien + mal: se avisa, y sin aceptar no se guarda.
+        $formulario()->set('puntuacion_maxima', '39')->call('guardar')->assertHasNoErrors()->assertSee('García López, Ana (33 bien y 7 mal)');
+        $this->assertSame(40.0, $prueba->fresh()->puntuacion_maxima);
+        $this->assertSame([31.25, 7.81, 33, 7], $this->notaGuardada());
 
         // 50 preguntas: 31,25 sobre 50, 6,25 sobre 10.
         $formulario()->set('puntuacion_maxima', '50')->call('guardar')->assertHasNoErrors();

@@ -4,6 +4,7 @@ namespace App\Livewire\Pruebas;
 
 use App\Models\Evaluacion;
 use App\Models\Prueba;
+use App\Models\PruebaNota;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -53,6 +54,15 @@ class Formulario extends Component
 
     /** La nota sobre 10 que hay que sacar en cada parte para que la media valga; 0 = sin mínimo. */
     public string $nota_minima = '5';
+
+    /**
+     * Las notas que no caben en lo que se va a guardar (más nota que la puntuación máxima o,
+     * en un test, más respuestas que preguntas): [id de la nota => «alumno (lo que tiene)»].
+     * Se enseñan para aceptar que se borran (guardar(true)); cualquier cambio en el
+     * formulario las quita, y al volver a guardar se miran otra vez.
+     */
+    #[Locked]
+    public array $notasQueNoCaben = [];
 
     /** Las evaluaciones de los cursos del horario abierto. */
     private function evaluaciones()
@@ -137,7 +147,7 @@ class Formulario extends Component
     #[On('abrir-crear-prueba')]
     public function crear($evaluacionId = null, $pruebaId = null)
     {
-        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'es_test', 'incorrectas_por_correcta', 'peso', 'con_partes', 'nota_minima']);
+        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'es_test', 'incorrectas_por_correcta', 'peso', 'con_partes', 'nota_minima', 'notasQueNoCaben']);
         $this->evaluacion_id = $evaluacionId ?: '';
 
         if ($pruebaId) {
@@ -173,7 +183,7 @@ class Formulario extends Component
         if (! $item) {
             return;
         }
-        $this->reset(['contenedoraId', 'contenedoraNombre']);
+        $this->reset(['contenedoraId', 'contenedoraNombre', 'notasQueNoCaben']);
         $this->itemId = $item->id;
         $this->tieneNotas = ! $item->con_partes && $item->notas()->exists();
         $this->tienePartes = $item->partes()->exists();
@@ -196,7 +206,39 @@ class Formulario extends Component
         $this->abrir = true;
     }
 
-    public function guardar()
+    /** Lo que se toque después de ver las notas que no caben cambia cuáles son: se vuelven a mirar al guardar. */
+    public function updated()
+    {
+        $this->notasQueNoCaben = [];
+    }
+
+    /**
+     * Las notas de la prueba que no caben con los datos que se van a guardar (ver
+     * notasQueNoCaben), por orden de alumno.
+     */
+    private function notasQueNoCaben(Prueba $prueba, array $data): array
+    {
+        if ($data['con_partes']) {
+            return [];
+        }
+        $maxima = (float) $data['puntuacion_maxima'];
+
+        return $prueba->notas()->with('apunte.alumno')
+            ->where(fn ($q) => $q
+                ->where('nota', '>', $maxima)
+                ->when($data['es_test'], fn ($q) => $q->orWhereRaw('aciertos + fallos > ?', [$maxima])))
+            ->get()
+            ->sortBy(fn (PruebaNota $nota) => mb_strtolower("{$nota->apunte->alumno->apellido1} {$nota->apunte->alumno->apellido2} {$nota->apunte->alumno->nombre}"))
+            ->mapWithKeys(fn (PruebaNota $nota) => [$nota->id => $nota->apunte->alumno->nombreCompleto.' ('.(
+                $data['es_test'] && $nota->aciertos !== null
+                    ? __(':bien bien y :mal mal', ['bien' => $nota->aciertos, 'mal' => $nota->fallos])
+                    : __('nota :nota', ['nota' => Prueba::nota($nota->nota)])
+            ).')'])
+            ->all();
+    }
+
+    /** Con $borrarNotas, se ha aceptado borrar las notas que no caben que se han enseñado. */
+    public function guardar(bool $borrarNotas = false)
     {
         // Se admite la coma decimal.
         $this->puntuacion_maxima = str_replace(',', '.', trim($this->puntuacion_maxima));
@@ -266,22 +308,23 @@ class Formulario extends Component
                 return;
             }
 
-            // En un test, nadie puede tener más respuestas (bien + mal) que preguntas.
-            $masRespuestas = $data['es_test'] ? (int) $prueba->notas()->max(DB::raw('aciertos + fallos')) : 0;
-            if ($masRespuestas > (int) $data['puntuacion_maxima']) {
-                $this->addError('puntuacion_maxima', __('Hay alumnos con más respuestas (bien + mal) que preguntas (hasta :total).', ['total' => $masRespuestas]));
+            // Las notas que no caben (más que la puntuación máxima o, en un test, más
+            // respuestas que preguntas) no bloquean: se enseñan, y si se acepta se borran.
+            // Solo las que se han enseñado: si ya son otras, se vuelven a enseñar.
+            $noCaben = $this->notasQueNoCaben($prueba, $data);
+            $ids = array_keys($noCaben);
+            $vistas = array_keys($this->notasQueNoCaben);
+            sort($ids);
+            sort($vistas);
+            if ($noCaben && (! $borrarNotas || $ids !== $vistas)) {
+                $this->notasQueNoCaben = $noCaben;
 
                 return;
             }
 
-            $notaMasAlta = $data['con_partes'] ? 0 : (float) $prueba->notas()->max('nota');
-            if ($notaMasAlta > (float) $data['puntuacion_maxima']) {
-                $this->addError('puntuacion_maxima', __('Hay notas más altas que esa puntuación (hasta :nota).', ['nota' => Prueba::numero($notaMasAlta)]));
+            DB::transaction(function () use ($prueba, $data, $ids) {
+                PruebaNota::whereKey($ids)->delete();
 
-                return;
-            }
-
-            DB::transaction(function () use ($prueba, $data) {
                 $cambiaMaxima = ! $data['con_partes'] && (float) $data['puntuacion_maxima'] !== $prueba->puntuacion_maxima;
                 $cambiaResta = $data['es_test'] && $data['incorrectas_por_correcta'] !== $prueba->incorrectas_por_correcta;
                 // Al dejar de ser «con partes», los retoques de la nota final ya no son de nada.

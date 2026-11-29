@@ -107,11 +107,30 @@
                 @endif
             </div>
         @endif
+        {{-- Lo que se va a guardar deja fuera alguna nota: se dice cuáles y se acepta borrarlas. --}}
+        @if ($notasQueNoCaben)
+            <div class="mt-4 p-3 rounded-md border border-red-300 bg-red-50 text-sm text-red-700" id="pr-notas-que-no-caben">
+                <p>{{ $es_test
+                    ? __('Con estos datos, estas notas no caben (más nota que preguntas, o más respuestas bien y mal que preguntas):')
+                    : __('Con estos datos, estas notas no caben (son más altas que la puntuación máxima):') }}</p>
+                <ul class="mt-2 list-disc pl-5">
+                    @foreach ($notasQueNoCaben as $descripcion)
+                        <li>{{ $descripcion }}</li>
+                    @endforeach
+                </ul>
+                <p class="mt-2">{{ __('Si aceptas, se guarda el cambio y se borran esas notas. Si no, corrige los datos o cierra sin guardar.') }}</p>
+            </div>
+        @endif
     </x-slot>
 
     <x-slot name="footer">
         <x-dosl.boton-cerrar />
-        <button type="button" class="btn btn-guardar px-2" wire:click="guardar"
-            title="{{ __('Guardar') }}">{{ __('Guardar') }}</button>
+        @if ($notasQueNoCaben)
+            <button type="button" class="btn btn-eliminar px-2" wire:click="guardar(true)" id="btn-guardar-borrando-notas"
+                title="{{ __('Guardar y borrar esas notas') }}">{{ count($notasQueNoCaben) === 1 ? __('Aceptar y borrar la nota') : __('Aceptar y borrar :total notas', ['total' => count($notasQueNoCaben)]) }}</button>
+        @else
+            <button type="button" class="btn btn-guardar px-2" wire:click="guardar"
+                title="{{ __('Guardar') }}">{{ __('Guardar') }}</button>
+        @endif
     </x-slot>
 </x-dosl.dialog-modal>
