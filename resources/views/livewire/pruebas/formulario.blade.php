@@ -37,11 +37,14 @@
                 <x-input-error for="es_test" class="mt-2" />
             </div>
         @endunless
-        <div class="mt-4">
-            <x-label for="pr-fecha" :value="__('Fecha')" />
-            <x-input id="pr-fecha" class="block mt-1 w-full" type="date" wire:model="fecha" />
-            <x-input-error for="fecha" class="mt-2" />
-        </div>
+        {{-- La prueba con partes no lleva fecha: la llevan sus partes. --}}
+        @unless ($con_partes)
+            <div class="mt-4">
+                <x-label for="pr-fecha" :value="__('Fecha')" />
+                <x-input id="pr-fecha" class="block mt-1 w-full" type="date" wire:model="fecha" />
+                <x-input-error for="fecha" class="mt-2" />
+            </div>
+        @endunless
         {{-- Una parte no lleva partes: la casilla solo sale en las pruebas sueltas. --}}
         @unless ($contenedoraId)
             <div class="mt-4">

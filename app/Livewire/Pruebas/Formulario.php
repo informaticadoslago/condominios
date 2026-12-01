@@ -85,7 +85,8 @@ class Formulario extends Component
                     ->where('evaluacion_id', $this->evaluacion_id ?: 0)
                     ->ignore($this->itemId),
             ],
-            'fecha'             => ['required', 'date'],
+            // La prueba con partes no lleva fecha (la llevan sus partes); las demás, sí.
+            'fecha'             => $this->con_partes ? ['nullable'] : ['required', 'date'],
             // La prueba con partes no tiene puntuación máxima; a cambio, tiene nota mínima por parte.
             // Tampoco la escribe la que se califica con palabras: es siempre sobre 1.
             // En un test es el número de preguntas: un entero.
@@ -189,7 +190,7 @@ class Formulario extends Component
         $this->tienePartes = $item->partes()->exists();
         $this->evaluacion_id = $item->evaluacion_id;
         $this->nombre = $item->nombre;
-        $this->fecha = $item->fecha->toDateString();
+        $this->fecha = $item->fecha?->toDateString() ?? '';
         // El «sobre 1» de la que se califica con palabras no se enseña: no lo ha escrito nadie.
         $this->puntuacion_maxima = $item->esNumerica() ? str_replace(',', '.', Prueba::numero($item->puntuacion_maxima)) : '';
         $this->tipo_calificacion = $item->tipo_calificacion;
@@ -271,9 +272,10 @@ class Formulario extends Component
             default                                                         => $data['puntuacion_maxima'],
         };
         $data['nota_minima'] = $data['con_partes'] ? $data['nota_minima'] : 5;
+        $data['fecha'] = $data['con_partes'] ? null : $data['fecha'];
 
         $evaluacion = $this->evaluaciones()->firstWhere('id', (int) $data['evaluacion_id']);
-        if ($data['fecha'] < $evaluacion->fecha_inicio->toDateString() || $data['fecha'] > $evaluacion->fecha_fin->toDateString()) {
+        if ($data['fecha'] !== null && ($data['fecha'] < $evaluacion->fecha_inicio->toDateString() || $data['fecha'] > $evaluacion->fecha_fin->toDateString())) {
             $this->addError('fecha', __('La fecha debe estar dentro de la evaluación (:inicio – :fin).', [
                 'inicio' => $evaluacion->fecha_inicio->format('d/m/Y'),
                 'fin'    => $evaluacion->fecha_fin->format('d/m/Y'),

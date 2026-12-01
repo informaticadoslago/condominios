@@ -38,7 +38,7 @@
                 </td>
                 @break
             @case('fecha')
-                <td class="px-6 py-4">{{ $item->fecha->format('d/m/Y') }}</td>
+                <td class="px-6 py-4">{{ $item->fecha?->format('d/m/Y') }}</td>
                 @break
             @case('evaluacion')
                 <td class="px-6 py-4">{{ $evaluacion->nombre.' ('.$evaluacion->curso->nombre.')' }}</td>

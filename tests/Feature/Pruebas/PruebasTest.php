@@ -296,7 +296,7 @@ class PruebasTest extends TestCase
     {
         Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
             ->call('crear', $this->primera->id)
-            ->set('nombre', 'UD1')->set('fecha', '2026-10-30')->set('peso', '15')
+            ->set('nombre', 'UD1')->set('peso', '15')
             ->set('con_partes', true)
             ->call('guardar')->assertHasNoErrors();
         $ud1 = Prueba::where('nombre', 'UD1')->firstOrFail();
@@ -325,6 +325,19 @@ class PruebasTest extends TestCase
 
         $this->assertTrue($ud1->con_partes);
         $this->assertNull($ud1->puntuacion_maxima);
+        // La prueba con partes no lleva fecha (aunque se haya escrito antes de marcarla); sus partes, sí.
+        $this->assertNull($ud1->fecha);
+        $this->assertSame('2026-10-20', $teoria->fecha->toDateString());
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id)
+            ->set('nombre', 'UD9')->set('fecha', '2026-10-30')->set('peso', '15')->set('con_partes', true)
+            ->call('guardar')->assertHasNoErrors();
+        $this->assertNull(Prueba::where('nombre', 'UD9')->value('fecha'));
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id, $ud1->id)
+            ->set('nombre', 'UD1 Oral')->set('puntuacion_maxima', '10')->set('peso', '0')
+            ->call('guardar')->assertHasErrors(['fecha' => 'required']);
+        Prueba::where('nombre', 'UD9')->delete();
         $this->assertSame(5.0, $ud1->nota_minima);
         $this->assertSame([$teoria->id, $practica->id], $ud1->partes->modelKeys());
         $this->assertSame($this->primera->id, $teoria->evaluacion_id);
@@ -344,7 +357,7 @@ class PruebasTest extends TestCase
         // Con partes dentro no deja de ser «con partes», y no tiene pantalla de notas propia.
         Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
             ->call('editar', $ud1->id)
-            ->set('con_partes', false)->set('puntuacion_maxima', '10')
+            ->set('con_partes', false)->set('fecha', '2026-10-30')->set('puntuacion_maxima', '10')
             ->call('guardar')->assertHasErrors(['con_partes']);
         Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $ud1])->assertStatus(404);
         Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $teoria])->assertStatus(404);
