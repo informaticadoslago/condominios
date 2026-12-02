@@ -634,7 +634,8 @@ class PruebasTest extends TestCase
 
     public function test_el_informe_de_notas_de_la_evaluacion_se_abre_como_pdf(): void
     {
-        $this->actingAs(\App\Models\User::factory()->create());
+        // Con acceso al horario: la ruta lo exige (ver HorarioActivoValido).
+        $this->actingAs(\App\Models\User::factory()->create()->assignRole($this->horario->nombreRol()));
         $this->prueba('Tema 1', $this->primera, '2026-10-10');
 
         // El botón solo sale con una evaluación elegida en el filtro.

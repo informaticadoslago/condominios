@@ -98,14 +98,16 @@ class EnlazarComunidadNombresContablesTest extends TestCase
         $this->assertSame('57200001', $cuenta->fresh()->cuenta_contable);
     }
 
-    public function test_una_comunidad_sin_cuentas_bancarias_enlaza_igual(): void
+    public function test_una_comunidad_sin_cuentas_bancarias_no_se_enlaza(): void
     {
         $this->comunidad->cuentasBancarias()->delete();
 
+        // Desde d38c8d6 hace falta una cuenta bancaria antes de enlazar: se avisa y no se enlaza.
         Livewire::actingAs($this->usuario())->test(Lista::class)
             ->call('enlazarContabilidad', $this->comunidad->id)
+            ->assertDispatched('toast-error')
             ->assertSet('abrirNombresContables', false);
 
-        $this->assertNotNull($this->comunidad->fresh()->empresa_contable_id);
+        $this->assertNull($this->comunidad->fresh()->empresa_contable_id);
     }
 }

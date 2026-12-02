@@ -35,6 +35,9 @@ class ContabilidadExportarBorrarTest extends TestCase
 
     private EjercicioContable $ejercicio;
 
+    /** Los códigos de las cuentas que la empresa recibe del plan global al crearla (ver EmpresaContable::booted). */
+    private array $delPlanGlobal;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -43,6 +46,7 @@ class ContabilidadExportarBorrarTest extends TestCase
 
         $this->empresa     = EmpresaContable::create(['cif' => 'H12345678', 'razon_social' => 'Comunidad exportable']);
         $this->otraEmpresa = EmpresaContable::create(['cif' => 'H87654321', 'razon_social' => 'Comunidad vecina']);
+        $this->delPlanGlobal = CuentaContable::where('empresa_contable_id', $this->empresa->id)->pluck('codigo')->all();
 
         $this->ejercicio = EjercicioContable::create([
             'empresa_contable_id' => $this->empresa->id,
@@ -128,7 +132,8 @@ class ContabilidadExportarBorrarTest extends TestCase
         $this->assertNotFalse($xml, 'El datos.xml no está bien formado.');
 
         $this->assertCount(1, $xml->empresa_contable->fila);
-        $this->assertCount(5, $xml->cuenta_contables->fila);
+        // Las 5 de la prueba y las que la empresa recibió del plan global.
+        $this->assertCount(5 + count($this->delPlanGlobal), $xml->cuenta_contables->fila);
         $this->assertCount(1, $xml->tercero_contables->fila);
         $this->assertCount(1, $xml->ejercicio_contables->fila);
         $this->assertCount(1, $xml->asiento_contables->fila);
@@ -157,7 +162,10 @@ class ContabilidadExportarBorrarTest extends TestCase
             $codigos[] = (string) $fila->codigo;
         }
 
-        $this->assertSame(['4', '43000001', '7', '70', '70500001'], $codigos);
+        // Las 5 de la prueba y las que la empresa recibió del plan global, por código.
+        $esperados = ['4', '43000001', '7', '70', '70500001', ...$this->delPlanGlobal];
+        sort($esperados, SORT_STRING);
+        $this->assertSame($esperados, $codigos);
     }
 
     public function test_el_zip_no_se_lleva_ni_el_plan_maestro_ni_la_otra_empresa(): void
@@ -182,7 +190,8 @@ class ContabilidadExportarBorrarTest extends TestCase
             $this->contenidoZip(app(ContabilidadExportador::class)->exportar($this->empresa))['datos.xml']
         );
 
-        $this->assertCount(5, $xml->cuenta_contables->fila);
+        // Las 5 de la prueba y las que la empresa recibió del plan global.
+        $this->assertCount(5 + count($this->delPlanGlobal), $xml->cuenta_contables->fila);
         $this->assertStringNotContainsString('Banco de la vecina', $xml->asXML());
         $this->assertStringNotContainsString('Compras y gastos', $xml->asXML());
     }
@@ -261,7 +270,6 @@ class ContabilidadExportarBorrarTest extends TestCase
             'razon_social'              => 'Comunidad del listado',
             'documento_identificativo'  => 'B12345678',
             'tipo_documento_id'         => 1,
-            'estado_id'                 => 1,
             'invisible'                 => false,
         ]);
 
