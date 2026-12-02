@@ -17,11 +17,19 @@
     <x-slot name="content">
         <x-dosl.tabla>
             <x-slot name="botonera">
-                {{-- El mismo PDF que el Imprimir de la lista de pruebas, en otra pestaña. --}}
+                {{-- El mismo PDF que el Imprimir de la lista de pruebas, en otra pestaña. Compacto: letra
+                     pequeña y la mitad de margen, con todas las columnas en una hoja. --}}
+                <span x-data="{ compacto: false }" class="inline-flex items-center gap-2">
                 <x-secondary-button type="button" id="btn-imprimir-evaluacion" title="{{ __('Imprimir las notas de la evaluación') }}"
-                    onclick="window.open('{{ route('asignaturas.pruebas.pdf', ['asignatura' => $cuadro->asignatura->id, 'evaluacion_id' => $cuadro->evaluacion->id]) }}', '_blank')">
+                    x-on:click="window.open('{{ route('asignaturas.pruebas.pdf', ['asignatura' => $cuadro->asignatura->id, 'evaluacion_id' => $cuadro->evaluacion->id]) }}' + (compacto ? '&amp;compacto=1' : ''), '_blank')">
                     <i class="fa-solid fa-print mr-1"></i>{{ __('Imprimir') }}
                 </x-secondary-button>
+                <label class="inline-flex items-center gap-1 text-sm cursor-pointer" for="chk-imprimir-compacto"
+                        title="{{ __('Letra más pequeña y menos margen: todas las columnas en una hoja') }}">
+                        <input type="checkbox" id="chk-imprimir-compacto" x-model="compacto" class="rounded" />
+                        {{ __('Compacto') }}
+                    </label>
+                </span>
             </x-slot>
 
             @if ($cuadro->pruebas->isEmpty())

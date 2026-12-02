@@ -42,6 +42,27 @@
         .baja { font-size: 8pt; color: #555; }
         .salto { page-break-after: always; }
     </style>
+    {{-- Compacto: la mitad de margen y la letra a la escala que hace caber todas las columnas
+         (como mucho, la normal); las de la cabecera y el pie, pequeñas, para dejar sitio. --}}
+    @if ($compacto ?? false)
+        @php($pt = fn (float $tamano) => round($tamano * $escala, 2).'pt')
+        <style>
+            @page { margin: 13mm 5mm 8mm; }
+            body  { font-size: {{ $pt(10) }}; }
+            h1    { font-size: 10pt; }
+            .subtitulo { font-size: 8pt; margin-top: 1pt; }
+            .cabecera { top: -11mm; height: 9mm; }
+            .pie      { bottom: -6mm; height: 4mm; font-size: 6pt; }
+            table.notas th, table.notas td { padding: 0.3pt 1.5pt; }
+            table.notas thead th { font-size: {{ $pt(8) }}; }
+            table.notas td.alumno { font-size: {{ $pt(13) }}; }
+            table.notas td.nota { font-size: {{ $pt(12) }}; }
+            table.notas td.palabra { font-size: {{ $pt(6.5) }}; }
+            table.notas th .peso { font-size: {{ $pt(7) }}; }
+            table.notas tfoot td.alumno { font-size: {{ $pt(11) }}; }
+            .baja { font-size: {{ $pt(8) }}; }
+        </style>
+    @endif
 </head>
 <body>
 

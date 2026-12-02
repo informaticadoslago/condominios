@@ -1516,4 +1516,57 @@ class PruebasTest extends TestCase
         app(HorarioEliminador::class)->eliminar($copia);
         $this->assertSame(6, Prueba::count());
     }
+
+    /** Las hojas de un PDF (cuenta los objetos /Page, no /Pages). */
+    private function hojasPdf(string $pdf): int
+    {
+        return preg_match_all('#/Type\s*/Page[^s]#', $pdf);
+    }
+
+    /** El PDF de la primera evaluación, normal o compacto. */
+    private function pdfEvaluacion(bool $compacto = false): string
+    {
+        return app(\App\Http\Controllers\PruebasNotasPdfController::class)(
+            \Illuminate\Http\Request::create('/', 'GET', ['evaluacion_id' => $this->primera->id] + ($compacto ? ['compacto' => 1] : [])),
+            $this->mates
+        )->getContent();
+    }
+
+    /** $pruebas pruebas de nombre largo (para que la cabecera ocupe varias líneas) y alumnos hasta $alumnos. */
+    private function evaluacionGrande(int $pruebas, int $alumnos): void
+    {
+        foreach (range(1, $pruebas) as $n) {
+            $this->prueba("Prueba de la evaluación número {$n}", $this->primera, '2026-10-10', '10', '8');
+            $this->nota(Prueba::where('nombre', "Prueba de la evaluación número {$n}")->firstOrFail(), 5);
+        }
+        foreach (range(2, $alumnos) as $n) {
+            $this->alumno("Alumno {$n}", sprintf('Apellido%02d', $n));
+        }
+    }
+
+    public function test_el_pdf_compacto_saca_todas_las_columnas_en_una_hoja(): void
+    {
+        // 12 pruebas, más la evaluación y la nota: 14 columnas, que en el normal van en dos
+        // hojas a lo ancho y en el compacto en una, con la letra a escala. Así caben 24 alumnos
+        // por hoja sin desbordarse: 24 van en una hoja y 25 en dos.
+        $this->evaluacionGrande(12, 24);
+        $this->assertSame(1, $this->hojasPdf($this->pdfEvaluacion(compacto: true)));
+        $this->assertSame(4, $this->hojasPdf($this->pdfEvaluacion()));
+        $this->alumno('Alumno 25', 'Apellido25');
+        $this->assertSame(2, $this->hojasPdf($this->pdfEvaluacion(compacto: true)));
+
+        // La casilla sale junto al Imprimir, en la lista y en la pantalla de la evaluación.
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])->assertSeeHtml('id="chk-imprimir-compacto"');
+        Livewire::test(NotasEvaluacion::class, ['asignatura' => $this->mates, 'evaluacion' => $this->primera])->assertSeeHtml('id="chk-imprimir-compacto"');
+    }
+
+    public function test_el_pdf_compacto_con_pocas_columnas_lleva_la_letra_normal(): void
+    {
+        // 8 pruebas: 10 columnas, que caben con la letra normal y llenan el ancho. Con la mitad
+        // de margen caben 21 alumnos por hoja sin desbordarse: 21 van en una hoja y 22 en dos.
+        $this->evaluacionGrande(8, 21);
+        $this->assertSame(1, $this->hojasPdf($this->pdfEvaluacion(compacto: true)));
+        $this->alumno('Alumno 22', 'Apellido22');
+        $this->assertSame(2, $this->hojasPdf($this->pdfEvaluacion(compacto: true)));
+    }
 }

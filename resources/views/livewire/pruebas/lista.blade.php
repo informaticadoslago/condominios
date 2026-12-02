@@ -29,12 +29,20 @@
                 <x-secondary-button type="button" wire:click="borrarFiltro" title="{{ __('Borrar filtro') }}">
                     <i class="fa-solid fa-filter-circle-xmark mr-1"></i>{{ __('Borrar filtro') }}
                 </x-secondary-button>
-                {{-- Las notas de la evaluación elegida en el filtro, en otra pestaña; sin evaluación no hay informe. --}}
+                {{-- Las notas de la evaluación elegida en el filtro, en otra pestaña; sin evaluación no hay informe.
+                     Compacto: letra pequeña y la mitad de margen, con todas las columnas en una hoja. --}}
                 @if ($filtros['evaluacion_id'] ?? null)
+                    <span x-data="{ compacto: false }" class="inline-flex items-center gap-2">
                     <x-secondary-button type="button" id="btn-imprimir-notas" title="{{ __('Imprimir las notas de la evaluación') }}"
-                        onclick="window.open('{{ route('asignaturas.pruebas.pdf', ['asignatura' => $asignatura->id, 'evaluacion_id' => $filtros['evaluacion_id']]) }}', '_blank')">
+                        x-on:click="window.open('{{ route('asignaturas.pruebas.pdf', ['asignatura' => $asignatura->id, 'evaluacion_id' => $filtros['evaluacion_id']]) }}' + (compacto ? '&amp;compacto=1' : ''), '_blank')">
                         <i class="fa-solid fa-print mr-1"></i>{{ __('Imprimir') }}
                     </x-secondary-button>
+                    <label class="inline-flex items-center gap-1 text-sm cursor-pointer" for="chk-imprimir-compacto"
+                        title="{{ __('Letra más pequeña y menos margen: todas las columnas en una hoja') }}">
+                        <input type="checkbox" id="chk-imprimir-compacto" x-model="compacto" class="rounded" />
+                        {{ __('Compacto') }}
+                    </label>
+                    </span>
                     {{-- Lo que se hace con toda la evaluación elegida en el filtro. --}}
                     <span class="ml-1 inline-block align-middle">
                         <x-dropdown align="right" width="48">
