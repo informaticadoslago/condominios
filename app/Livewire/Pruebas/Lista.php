@@ -150,10 +150,37 @@ class Lista extends ListaComponent
         return Prueba::where('asignatura_id', $this->asignaturaId)->find($id);
     }
 
-    /** Una prueba con notas no se borra, ni una que lleve partes dentro. */
+    /**
+     * Una prueba suelta (una UD o una repesca) se borra siempre, en cascada: con sus partes,
+     * sus notas y su repesca (ver Prueba::booted). Una parte con notas no se borra, ni la
+     * parte de una UD que tiene la suya en la repesca.
+     */
     protected function enUso(Model $registro): bool
     {
-        return $registro->con_partes ? $registro->partes()->exists() : $registro->notas()->exists();
+        return $registro->prueba_id !== null
+            && ($registro->notas()->exists() || $registro->repescas()->exists());
+    }
+
+    /** Como en ConBajaYBorradoFisico, pero la prueba suelta avisa de que se lleva todo lo suyo. */
+    public function confirmarEliminarFisico($id)
+    {
+        $registro = $this->registroDeLaLista($id);
+        if (! $registro) {
+            return;
+        }
+        if ($this->enUso($registro)) {
+            $this->dispatch('toast-error', ['title' => __('No se puede borrar: hay otros registros que lo usan')]);
+
+            return;
+        }
+
+        $this->preguntar(
+            __('¿Borrar definitivamente?'),
+            $registro->prueba_id === null
+                ? __('Esto borra la prueba con todo lo que cuelga de ella: sus partes, todas sus notas y su repesca. No se puede deshacer.')
+                : __('Esto borra la fila de la base de datos y su historial de cambios de estado. No se puede deshacer.'),
+            'warning', '#d33', __('Sí, borrar definitivamente'), 'ejecutarEliminarFisico', $id
+        );
     }
 
     /**
@@ -190,6 +217,13 @@ class Lista extends ListaComponent
 
         // La prueba en la que queda dentro, o null si queda suelta.
         $destino = $posicion === 'dentro' ? $sobre : $pruebas->get($sobre->prueba_id);
+
+        // La parte de una repesca va con la de su UD: no sale de su repesca.
+        if ($movida->esRepesca() && $movida->prueba_id !== null && $destino?->id !== $movida->prueba_id) {
+            $this->dispatch('toast-error', ['title' => __('La parte de una repesca no sale de ella')]);
+
+            return;
+        }
 
         if ($destino && $destino->id !== $movida->prueba_id && ($motivo = $this->motivoParaNoEntrar($movida, $destino))) {
             $this->dispatch('toast-error', ['title' => $motivo]);
@@ -231,6 +265,8 @@ class Lista extends ListaComponent
         return match (true) {
             ! $destino->con_partes || $destino->prueba_id !== null => __('Solo se puede meter en una prueba con partes'),
             $prueba->con_partes => __('Una prueba con partes no puede ser parte de otra'),
+            $destino->esRepesca() => __('En una repesca no se meten partes: son las de su prueba'),
+            $prueba->esRepesca() || $prueba->repescas()->exists() => __('Una prueba con repesca, o una repesca, no puede ser parte de otra'),
             $prueba->evaluacion_id !== $destino->evaluacion_id => __('Las dos pruebas tienen que ser de la misma evaluación'),
             default => null,
         };
@@ -267,7 +303,7 @@ class Lista extends ListaComponent
                 'evaluacion.curso',
                 'partes' => fn ($q) => $q->with('estado')->withCount(['historialEstados', 'notas']),
             ])
-                ->withCount(['historialEstados', 'notas'])
+                ->withCount(['historialEstados', 'notas', 'repescas'])
                 ->where('asignatura_id', $this->asignaturaId)
                 ->whereNull('prueba_id')
         )

@@ -12,6 +12,12 @@ use Illuminate\Database\Eloquent\Model;
  * Una prueba «con partes» (con_partes) no tiene puntuación máxima ni notas propias: lleva
  * dentro otras pruebas (sus partes, prueba_id), cada una con su peso dentro de ella, y su
  * nota es la media de las partes. Solo hay un nivel: una parte no tiene partes.
+ *
+ * Una repesca (repesca_de_id) es un examen igual que una prueba suelta (la UD), sin peso
+ * propio. La UD conserva su nota (la de todos, con su retoque) y además tiene la nota con
+ * la repesca, que es la que cuenta en la evaluación (ver conRepesca, notasConRepesca y
+ * notasFinales). En la repesca de una prueba con partes, cada parte repesca la parte de la
+ * UD de la que es copia.
  */
 class Prueba extends Model
 {
@@ -51,6 +57,7 @@ class Prueba extends Model
         'asignatura_id',
         'evaluacion_id',
         'prueba_id',
+        'repesca_de_id',
         'nombre',
         'fecha',
         'puntuacion_maxima',
@@ -107,6 +114,34 @@ class Prueba extends Model
         return $this->belongsTo(self::class, 'prueba_id');
     }
 
+    /** La UD que repesca, si es una repesca (o la parte de la UD, si es parte de una). */
+    public function repescada()
+    {
+        return $this->belongsTo(self::class, 'repesca_de_id');
+    }
+
+    /** Las repescas de esta prueba (o de esta parte): como mucho, una. */
+    public function repescas()
+    {
+        return $this->hasMany(self::class, 'repesca_de_id');
+    }
+
+    public function esRepesca(): bool
+    {
+        return $this->repesca_de_id !== null;
+    }
+
+    /** La repesca que cuenta: la activa (la de una parte, si además lo es su repesca). */
+    public function repescaActiva(): ?self
+    {
+        return $this->repescas()
+            ->where('estado_id', self::ESTADO_ACTIVO)
+            ->where(fn ($q) => $q
+                ->whereNull('prueba_id')
+                ->orWhereHas('contenedora', fn ($q) => $q->where('estado_id', self::ESTADO_ACTIVO)))
+            ->first();
+    }
+
     protected static function booted(): void
     {
         // La prueba nueva va al final del orden de su asignatura (ver Pruebas\Lista::soltar).
@@ -114,12 +149,15 @@ class Prueba extends Model
             $prueba->orden ??= (int) self::where('asignatura_id', $prueba->asignatura_id)->max('orden') + 1;
         });
 
-        // Lo único que una prueba con partes guarda en notas son los retoques a mano de la
-        // nota final (ver notasFinales): se van con ella.
+        // Borrar una prueba se lleva lo que cuelga de ella: su repesca, sus partes y sus notas
+        // (las de una prueba con partes son los retoques de la nota final). Lo que se deja
+        // borrar lo decide la lista (ver Pruebas\Lista::enUso).
         static::deleting(function (self $prueba) {
-            if ($prueba->con_partes) {
-                $prueba->notas()->delete();
+            foreach ([...$prueba->repescas()->get(), ...$prueba->partes()->get()] as $colgada) {
+                $colgada->historialEstados()->delete();
+                $colgada->delete();
             }
+            $prueba->notas()->delete();
         });
     }
 
@@ -161,27 +199,38 @@ class Prueba extends Model
     /**
      * Las notas de una prueba con partes, por alumno (id de su apunte en la asignatura):
      *   'partes'    => [id de la parte => nota sobre 10 o null]
-     *   'calculada' => la media (ver mediaDePartes)
+     *   'repesca'   => [id de la parte => nota sobre 10 en su repesca o null]
+     *   'quedan'    => [id de la parte => la que queda con la repesca, ver conRepesca]
+     *   'calculada' => la media de las partes (ver mediaDePartes), sin la repesca
      *   'final'     => la retocada a mano si la hay y sigue valiendo; si no, la calculada
      *   'retocada'  => si 'final' es un retoque
-     * Solo salen los alumnos con nota en alguna parte activa; con alguna parte de
-     * Entregado / No entregado, todos los activos.
+     *   'conRepesca'=> la que cuenta en la evaluación: con nota en la repesca, la media de las
+     *                  que quedan; si no (o sin repesca), la final
+     * Solo salen los alumnos con nota en alguna parte activa o en su repesca; con alguna
+     * parte de Entregado / No entregado, todos los activos.
      *
      * El retoque se guarda en prueba_evaluable_notas con la media de la que partía (columna nota) y
      * la nota puesta a mano (nota_sobre_10): si la media ya no es aquella —ha cambiado la
      * nota de una parte, un peso, el mínimo…—, el retoque deja de valer, igual que la nota
      * sobre 10 de una prueba suelta se recalcula al tocar su nota.
      *
-     * @return array<int, array{partes: array<int, ?float>, calculada: ?float, final: ?float, retocada: bool}>
+     * @return array<int, array{partes: array<int, ?float>, repesca: array<int, ?float>, quedan: array<int, ?float>, calculada: ?float, final: ?float, retocada: bool, conRepesca: ?float}>
      */
     public function notasFinales(): array
     {
         $partes = $this->partes()->where('estado_id', self::ESTADO_ACTIVO)->get();
         $retoques = $this->notas()->get()->keyBy('asignatura_alumno_id');
 
-        $porApunte = [];
-        foreach (PruebaNota::whereIn('prueba_id', $partes->modelKeys())->get() as $nota) {
-            $porApunte[$nota->asignatura_alumno_id][$nota->prueba_id] = $nota->nota_sobre_10;
+        // Lo guardado, por alumno y parte: en la parte y en su repesca, si la tiene.
+        $porApunte = $deRepesca = [];
+        foreach ($partes as $parte) {
+            foreach ($parte->notasSobre10() as $apunteId => $nota) {
+                $porApunte[$apunteId][$parte->id] = $nota;
+            }
+            foreach ($parte->repescaActiva()?->notasSobre10() ?? [] as $apunteId => $nota) {
+                $porApunte[$apunteId] ??= [];
+                $deRepesca[$apunteId][$parte->id] = $nota;
+            }
         }
 
         // Una parte de Entregado / No entregado no tiene «sin nota»: quien no la tiene es
@@ -201,19 +250,74 @@ class Prueba extends Model
             $notas = $partes->mapWithKeys(fn (self $parte) => [
                 $parte->id => $notas[$parte->id] ?? ($parte->esDeEntrega() ? 0.0 : null),
             ])->all();
+            $repesca = $partes->mapWithKeys(fn (self $parte) => [$parte->id => $deRepesca[$apunteId][$parte->id] ?? null])->all();
+            $quedan = $partes->mapWithKeys(fn (self $parte) => [$parte->id => self::conRepesca($notas[$parte->id], $repesca[$parte->id])])->all();
             $calculada = $this->mediaDePartes($partes, $notas);
             $retoque = $retoques->get($apunteId);
             $vale = $retoque && $calculada !== null && abs((float) $retoque->nota - $calculada) < 0.005;
+            $final = $vale ? $retoque->nota_sobre_10 : $calculada;
+            $repescado = collect($repesca)->contains(fn ($nota) => $nota !== null);
 
             $finales[$apunteId] = [
-                'partes'    => $notas,
-                'calculada' => $calculada,
-                'final'     => $vale ? $retoque->nota_sobre_10 : $calculada,
-                'retocada'  => $vale,
+                'partes'     => $notas,
+                'repesca'    => $repesca,
+                'quedan'     => $quedan,
+                'calculada'  => $calculada,
+                'final'      => $final,
+                'retocada'   => $vale,
+                'conRepesca' => $repescado ? $this->mediaDePartes($partes, $quedan) : $final,
             ];
         }
 
         return $finales;
+    }
+
+    /**
+     * Las notas sobre 10 guardadas en una prueba sin partes (o en una parte), por alumno (id
+     * de su apunte). Solo salen los alumnos con nota: el No entregado de una prueba de entrega
+     * lo pone quien las usa.
+     *
+     * @return array<int, float>
+     */
+    public function notasSobre10(): array
+    {
+        return $this->notas()->pluck('nota_sobre_10', 'asignatura_alumno_id')
+            ->map(fn ($nota) => (float) $nota)
+            ->all();
+    }
+
+    /**
+     * Las notas sobre 10 con la repesca de una prueba sin partes, por alumno: si tiene
+     * repesca, las que quedan con ella (ver conRepesca); si no, las suyas.
+     *
+     * @return array<int, float>
+     */
+    public function notasConRepesca(): array
+    {
+        $propias = $this->notasSobre10();
+        $repesca = $this->repescaActiva()?->notasSobre10() ?? [];
+
+        $notas = [];
+        foreach (array_keys($propias + $repesca) as $apunteId) {
+            $notas[$apunteId] = self::conRepesca($propias[$apunteId] ?? null, $repesca[$apunteId] ?? null);
+        }
+
+        return $notas;
+    }
+
+    /**
+     * La nota sobre 10 que queda con la repesca: sin nota en la repesca, la de la UD; con NP
+     * en la repesca, NP (cuenta como 0 aunque en la UD tuviera nota); con nota, la más alta
+     * de las dos.
+     */
+    public static function conRepesca(?float $nota, ?float $repesca): ?float
+    {
+        return match (true) {
+            $repesca === null                   => $nota,
+            self::esNp($repesca)                => (float) self::NP,
+            $nota === null || self::esNp($nota) => $repesca,
+            default                             => max($nota, $repesca),
+        };
     }
 
     /** Título del historial de estados (ver ConHistorialEstadoModal). */

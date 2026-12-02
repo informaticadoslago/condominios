@@ -121,8 +121,9 @@ class HorarioExportador extends ExportadorZip
         8. `asignatura_alumnos` (referencia `asignaturas` y `alumnos`)
         9. `cursos`
         10. `evaluaciones` (referencia `cursos`)
-        11. `pruebas_evaluables` (referencia `asignaturas` y `evaluaciones`, y en `prueba_id` a otra fila de
-            `pruebas_evaluables`: la prueba de la que es parte, que puede venir después en el fichero)
+        11. `pruebas_evaluables` (referencia `asignaturas` y `evaluaciones`, y a otras filas de
+            `pruebas_evaluables` en `prueba_id`, la prueba de la que es parte, y en `repesca_de_id`,
+            la prueba o parte que repesca; las dos pueden venir después en el fichero)
         12. `prueba_evaluable_notas` (referencia `pruebas_evaluables` y `asignatura_alumnos`)
         13. `evaluacion_notas` (referencia `evaluaciones` y `asignatura_alumnos`)
 

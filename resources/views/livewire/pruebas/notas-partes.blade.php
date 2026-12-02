@@ -27,6 +27,9 @@
                     @if ($prueba->nota_minima > 0)
                         {{ __('Con alguna parte por debajo de :minima, una media aprobada se queda en :tope.', ['minima' => \App\Models\Prueba::numero($prueba->nota_minima), 'tope' => \App\Models\Prueba::NOTA_CON_PARTE_SUSPENSA]) }}
                     @endif
+                    @if (count($repescas))
+                        {{ __('La nota con repesca es la que cuenta en la evaluación: en cada parte, la más alta de las dos; si en la repesca está vacía, la de la prueba, y si es NP, cuenta 0. Quien no ha hecho la repesca se queda con la nota final.') }}
+                    @endif
                 </p>
                 {{-- Las partes tienen que sumar 100; mientras no, la media se reparte entre lo que hay. --}}
                 @if (abs($sumaPartes - 100) > 0.001)
@@ -49,6 +52,16 @@
                                 </th>
                             @endforeach
                             <th class="py-3 px-6">{{ __('Nota final') }}</th>
+                            @if (count($repescas))
+                                @foreach ($repescas as $repescaParte)
+                                    <th class="py-3 px-6 text-right">
+                                        <a href="{{ route('asignaturas.pruebas.notas', [$prueba->asignatura_id, $repescaParte->id]) }}" wire:navigate
+                                            class="underline" title="{{ __('Poner las notas de esta parte') }}">{{ $repescaParte->nombre }}</a>
+                                        <span class="font-normal">({{ \App\Models\Prueba::numero($repescaParte->peso) }} %)</span>
+                                    </th>
+                                @endforeach
+                                <th class="py-3 px-6 text-right">{{ __(':prueba con repesca', ['prueba' => $prueba->nombre]) }}</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody class="divide-y">
@@ -56,6 +69,7 @@
                             @php($delAlumno = $notas[$apunte->id] ?? null)
                             {{-- El mínimo solo se mira si hay media de verdad (ni vacía ni NP). --}}
                             @php($conMinimo = $delAlumno && $prueba->nota_minima > 0 && $delAlumno['calculada'] !== null && ! \App\Models\Prueba::esNp($delAlumno['calculada']))
+                            @php($conMinimoRepesca = $delAlumno && $prueba->nota_minima > 0 && $delAlumno['conRepesca'] !== null && ! \App\Models\Prueba::esNp($delAlumno['conRepesca']))
                             <tr wire:key="final-{{ $apunte->id }}">
                                 <td class="px-6 py-2">
                                     {{ $apunte->alumno->nombreCompleto }}
@@ -97,6 +111,18 @@
                                         <x-input-error for="finales.{{ $apunte->id }}" class="mt-1" />
                                     @endif
                                 </td>
+                                @if (count($repescas))
+                                    @foreach ($repescas as $parteId => $repescaParte)
+                                        @php($nota = $delAlumno['repesca'][$parteId] ?? null)
+                                        {{-- Vacía, no se ha presentado: cuenta la de la prueba. En rojo, si con ella la parte no llega al mínimo. --}}
+                                        <td @class(['px-6 py-2 text-right', 'text-red-600' => $conMinimoRepesca && $nota !== null
+                                            && $partes->firstWhere('id', $parteId)->peso > 0
+                                            && \App\Models\Prueba::valorEnMedia($delAlumno['quedan'][$parteId] ?? null) < $prueba->nota_minima])>
+                                            {{ $nota === null ? '' : $repescaParte->notaVisible($nota) }}
+                                        </td>
+                                    @endforeach
+                                    <td class="px-6 py-2 text-right" id="con-repesca-{{ $apunte->id }}">{{ $delAlumno ? \App\Models\Prueba::nota($delAlumno['conRepesca']) : '' }}</td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>

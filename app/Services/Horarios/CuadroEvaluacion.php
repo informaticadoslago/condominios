@@ -24,14 +24,27 @@ use Illuminate\Support\Str;
  *  - si los pesos no suman 100, la media se reparte entre el peso que hay.
  * Las partes salen en el cuadro, pero cuentan a través de su prueba. La nota se puede
  * retocar a mano (EvaluacionNota) y el retoque vale mientras la media no cambie.
+ *
+ * Una repesca sale con lo que cada alumno sacó en ella (la de una prueba con partes, con
+ * sus partes) y detrás, la columna «UD con repesca»: la nota de la UD con la repesca (ver
+ * Prueba::notasConRepesca y Prueba::notasFinales). La columna de la UD sigue con su nota
+ * de siempre, pero en la nota de la evaluación la UD cuenta, con su peso, con la de la
+ * repesca. La repesca no cuenta por su cuenta.
  */
 class CuadroEvaluacion
 {
     /** @var Collection<int, Prueba> las pruebas activas que cuentan (sin las partes), en su orden */
     public Collection $pruebas;
 
-    /** @var Collection<int, Prueba> las columnas: cada prueba, con sus partes activas delante */
+    /**
+     * @var Collection<int, Prueba> las columnas: cada prueba, con sus partes activas delante;
+     * la repesca, seguida de la columna «UD con repesca» (una copia de la UD con la clave de
+     * conRepesca como id; la repesca con partes, sin columna propia)
+     */
     public Collection $columnas;
+
+    /** @var array<string, Prueba> [id de la columna «UD con repesca» => la UD] */
+    public array $conRepesca = [];
 
     /** @var Collection<int, AsignaturaAlumno> los alumnos activos y los de baja con alguna nota */
     public Collection $apuntes;
@@ -63,22 +76,44 @@ class CuadroEvaluacion
             ->orderBy('orden')
             ->orderBy('id')
             ->get();
-        $this->columnas = $this->pruebas->toBase()
-            ->flatMap(fn (Prueba $prueba) => [...$prueba->partes, $prueba])
-            ->values();
-        $this->sumaPesos = (float) $this->pruebas->sum('peso');
+        $this->columnas = collect();
+        foreach ($this->pruebas as $prueba) {
+            $ud = $prueba->esRepesca() ? $this->pruebas->firstWhere('id', $prueba->repesca_de_id) : null;
+            $this->columnas->push(...($prueba->esRepesca() && $prueba->con_partes ? $prueba->partes : [...$prueba->partes, $prueba]));
+            if ($ud) {
+                // Con id de texto: sin incrementing, Eloquent no lo convierte en número.
+                $columna = $ud->replicate()->setIncrementing(false);
+                $columna->id = $this->claveConRepesca($ud);
+                $columna->nombre = __(':prueba con repesca', ['prueba' => $ud->nombre]);
+                $this->conRepesca[$columna->id] = $ud;
+                $this->columnas->push($columna);
+            }
+        }
+        $this->sumaPesos = (float) $this->cuentan()->sum('peso');
 
-        // Lo que hay guardado, por alumno: la nota sobre 10 de cada prueba suelta o parte, y
-        // la final (media de sus partes o su retoque) de cada prueba con partes.
+        // Lo que hay guardado, por alumno: la nota sobre 10 de cada prueba suelta o parte; la
+        // final (media de sus partes o su retoque) de cada prueba con partes, y la de cada UD
+        // con su repesca.
         $porApunte = [];
-        $sueltas = $this->columnas->reject(fn (Prueba $prueba) => $prueba->con_partes);
+        $sueltas = $this->columnas->reject(fn (Prueba $prueba) => $prueba->con_partes || isset($this->conRepesca[$prueba->id]));
         foreach (PruebaNota::whereIn('prueba_id', $sueltas->pluck('id')->all())->get() as $nota) {
             $porApunte[$nota->asignatura_alumno_id][$nota->prueba_id] = $nota->nota_sobre_10;
         }
-        foreach ($this->columnas->where('con_partes', true) as $prueba) {
+        foreach ($this->pruebas->where('con_partes', true)->reject(fn (Prueba $prueba) => $prueba->esRepesca()) as $prueba) {
+            $clave = $this->claveConRepesca($prueba);
             foreach ($prueba->notasFinales() as $apunteId => $notas) {
                 if ($notas['final'] !== null) {
                     $porApunte[$apunteId][$prueba->id] = $notas['final'];
+                }
+                if (isset($this->conRepesca[$clave]) && $notas['conRepesca'] !== null) {
+                    $porApunte[$apunteId][$clave] = $notas['conRepesca'];
+                }
+            }
+        }
+        foreach ($this->conRepesca as $clave => $ud) {
+            if (! $ud->con_partes) {
+                foreach ($ud->notasConRepesca() as $apunteId => $nota) {
+                    $porApunte[$apunteId][$clave] = $nota;
                 }
             }
         }
@@ -100,11 +135,12 @@ class CuadroEvaluacion
 
         foreach ($this->apuntes as $apunte) {
             // Una prueba de Entregado / No entregado no tiene «sin nota»: el alumno activo
-            // que no la tiene es que no ha entregado, y eso es un 0.
+            // que no la tiene es que no ha entregado, y eso es un 0. En una repesca, no: no
+            // tenerla es no haberse presentado.
             $activo = $apunte->estado_id == AsignaturaAlumno::ESTADO_ACTIVO;
             $this->notas[$apunte->id] = $this->columnas->mapWithKeys(fn (Prueba $prueba) => [
                 $prueba->id => $porApunte[$apunte->id][$prueba->id]
-                    ?? ($activo && ! $prueba->con_partes && $prueba->esDeEntrega() ? 0.0 : null),
+                    ?? ($activo && ! $prueba->con_partes && ! $prueba->esRepesca() && $prueba->esDeEntrega() ? 0.0 : null),
             ])->all();
 
             $calculada = $this->media($this->notas[$apunte->id]);
@@ -129,19 +165,41 @@ class CuadroEvaluacion
     /** La nota de la evaluación a partir de las notas sobre 10 de un alumno: ver arriba. */
     private function media(array $notas): ?float
     {
-        // Las pruebas de peso 0 se ven, pero no cuentan: tampoco para tener nota. Con solo
-        // NP, la media es NP; si no, el NP cuenta como 0.
-        $cuentan = $this->pruebas->filter(fn (Prueba $prueba) => $prueba->peso > 0);
-        $conNota = $cuentan->map(fn (Prueba $prueba) => $notas[$prueba->id] ?? null)->reject(fn ($nota) => $nota === null);
+        // Las pruebas de peso 0 y las repescas se ven, pero no cuentan: tampoco para tener
+        // nota. La UD con repesca cuenta con la nota de su columna «con repesca». Con solo NP,
+        // la media es NP; si no, el NP cuenta como 0.
+        $cuentan = $this->cuentan()->filter(fn (Prueba $prueba) => $prueba->peso > 0);
+        $nota = fn (Prueba $prueba) => $notas[isset($this->conRepesca[$this->claveConRepesca($prueba)]) ? $this->claveConRepesca($prueba) : $prueba->id] ?? null;
+        $conNota = $cuentan->map($nota)->reject(fn ($valor) => $valor === null);
 
         if ($this->sumaPesos <= 0 || $conNota->isEmpty()) {
             return null;
         }
-        if ($conNota->every(fn ($nota) => Prueba::esNp($nota))) {
+        if ($conNota->every(fn ($valor) => Prueba::esNp($valor))) {
             return (float) Prueba::NP;
         }
 
-        return round($cuentan->sum(fn (Prueba $prueba) => Prueba::valorEnMedia($notas[$prueba->id] ?? null) * $prueba->peso) / $this->sumaPesos, 2);
+        return round($cuentan->sum(fn (Prueba $prueba) => Prueba::valorEnMedia($nota($prueba)) * $prueba->peso) / $this->sumaPesos, 2);
+    }
+
+    /** Las pruebas que cuentan para la nota: todas menos las repescas, que cuentan a través de su UD. */
+    private function cuentan(): Collection
+    {
+        return $this->pruebas->reject(fn (Prueba $prueba) => $prueba->esRepesca());
+    }
+
+    /** El id de la columna «UD con repesca» de una UD. */
+    private function claveConRepesca(Prueba $ud): string
+    {
+        return "con-repesca-{$ud->id}";
+    }
+
+    /** Adónde lleva el nombre de una columna: a sus notas, y el de «UD con repesca», a las de la UD. */
+    public function enlace(Prueba $columna): string
+    {
+        $prueba = $this->conRepesca[$columna->id] ?? $columna;
+
+        return route($prueba->con_partes ? 'asignaturas.pruebas.partes' : 'asignaturas.pruebas.notas', [$this->asignatura->id, $prueba->id]);
     }
 
     /** La media de lo que da $valor para cada alumno activo, sin contar a los que no tienen nota ni los NP. */

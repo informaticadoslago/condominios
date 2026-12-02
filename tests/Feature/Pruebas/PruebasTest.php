@@ -221,23 +221,22 @@ class PruebasTest extends TestCase
     {
         $this->prueba('Tema 1', $this->primera, '2026-10-10');
         $prueba = Prueba::firstOrFail();
-        $nota = PruebaNota::create(['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $this->apunte->id, 'nota' => 20, 'nota_sobre_10' => 6.67]);
+        PruebaNota::create(['prueba_id' => $prueba->id, 'asignatura_alumno_id' => $this->apunte->id, 'nota' => 20, 'nota_sobre_10' => 6.67]);
 
-        Livewire::test(Lista::class, ['asignatura' => $this->mates])->call('ejecutarEliminarFisico', $prueba->id);
         Livewire::test(EvaluacionesLista::class, ['curso' => $this->curso])->call('ejecutarEliminarFisico', $this->primera->id);
         $this->apunte->update(['estado_id' => AsignaturaAlumno::ESTADO_BAJA]);
         Livewire::test(\App\Livewire\Alumnos\Lista::class, ['asignatura' => $this->mates])->call('ejecutarEliminarFisico', $this->apunte->id);
 
-        $this->assertSame(1, Prueba::count());
         $this->assertSame(2, Evaluacion::count());
         $this->assertSame(1, AsignaturaAlumno::count());
 
         // El alumno de baja con nota sigue saliendo en las notas de la prueba.
         Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $prueba])->assertSee('García López, Ana');
 
-        $nota->delete();
+        // La prueba suelta (la UD) se borra aunque tenga notas, y se las lleva.
         Livewire::test(Lista::class, ['asignatura' => $this->mates])->call('ejecutarEliminarFisico', $prueba->id);
         $this->assertSame(0, Prueba::count());
+        $this->assertSame(0, PruebaNota::count());
     }
 
     public function test_el_zip_y_el_borrado_del_horario_llevan_pruebas_y_notas(): void
@@ -481,14 +480,16 @@ class PruebasTest extends TestCase
         $lista->call('soltar', $ud1->id, $teoria->id, 'antes');
         $this->assertSame(['Suelta', 'De la segunda', 'UD1', '  UD1 Teoría', '  UD1 Práctica'], $arbol());
 
-        // Con partes dentro no se borra; vacía sí, y se lleva sus retoques.
+        // Una parte con notas no se borra; la prueba con partes, sí, con sus partes, sus notas y sus retoques.
         $this->nota($teoria, 6);
         Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $ud1])->call('redondear', $this->apunte->id, 1);
-        $lista->call('ejecutarEliminarFisico', $ud1->id);
-        $this->assertNotNull($ud1->fresh());
-        $lista->call('soltar', $teoria->id, $suelta->id, 'despues')->call('soltar', $practica->id, $suelta->id, 'despues');
+        $lista->call('ejecutarEliminarFisico', $teoria->id);
+        $this->assertNotNull($teoria->fresh());
         $lista->call('ejecutarEliminarFisico', $ud1->id);
         $this->assertNull($ud1->fresh());
+        $this->assertNull($teoria->fresh());
+        $this->assertNull($practica->fresh());
+        $this->assertSame([$suelta->id], PruebaNota::pluck('prueba_id')->all());
     }
 
     public function test_el_zip_y_el_pdf_llevan_las_partes(): void
@@ -1264,5 +1265,255 @@ class PruebasTest extends TestCase
             ->call('importar');
         $nota = $prueba->notas()->sole();
         $this->assertSame([20.0, 5.0, null, null], [$nota->nota, $nota->nota_sobre_10, $nota->aciertos, $nota->fallos]);
+    }
+
+    /** La repesca de UD1, creada desde su fila: [la repesca, su teoría, su práctica]. */
+    private function repescaDeUd1(Prueba $ud1): array
+    {
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crearRepesca', $ud1->id)
+            ->assertSet('abrir', true)
+            ->assertSet('nombre', 'Repesca UD1')
+            ->assertSet('con_partes', true)
+            ->assertSet('peso', '0')
+            ->assertSet('evaluacion_id', $this->primera->id)
+            ->call('guardar')->assertHasErrors(['fecha' => 'required'])
+            ->set('fecha', '2026-12-10')
+            ->call('guardar')->assertHasNoErrors();
+        $repesca = Prueba::where('nombre', 'Repesca UD1')->firstOrFail();
+
+        return [$repesca, ...$repesca->partes];
+    }
+
+    public function test_la_repesca_se_crea_desde_su_ud_con_copia_de_sus_partes(): void
+    {
+        [$ud1, $teoria, $practica] = $this->ud1ConPartes();
+        $this->prueba('Otra', $this->primera, '2026-11-02', '10', '20');
+        $otra = Prueba::where('nombre', 'Otra')->firstOrFail();
+
+        // El botón sale en las pruebas sueltas, no en las partes.
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->assertSeeHtml('id="btn-repesca-'.$ud1->id.'"')
+            ->assertSeeHtml('id="btn-repesca-'.$otra->id.'"')
+            ->assertDontSeeHtml('id="btn-repesca-'.$teoria->id.'"');
+
+        [$repesca, $rTeoria, $rPractica] = $this->repescaDeUd1($ud1);
+
+        // Sin peso propio ni fecha (la llevan sus partes), y con las partes de la UD.
+        $this->assertSame([$ud1->id, 0.0, null, true], [$repesca->repesca_de_id, $repesca->peso, $repesca->fecha, $repesca->con_partes]);
+        $this->assertSame(['Repesca UD1 Teoría', 'Repesca UD1 Práctica'], [$rTeoria->nombre, $rPractica->nombre]);
+        $this->assertSame([$teoria->id, $practica->id], [$rTeoria->repesca_de_id, $rPractica->repesca_de_id]);
+        $this->assertSame([20.0, 40.0, '2026-12-10', $this->primera->id], [$rTeoria->puntuacion_maxima, $rTeoria->peso, $rTeoria->fecha->toDateString(), $rTeoria->evaluacion_id]);
+
+        // Va justo detrás de su UD. Ni la UD ni la repesca tienen ya el botón, a la repesca no se
+        // le añaden partes y sus notas se ven en las de su UD.
+        $this->assertSame(['UD1', 'Repesca UD1', 'Otra'], Prueba::whereNull('prueba_id')->orderBy('orden')->pluck('nombre')->all());
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->assertSeeInOrder(['UD1 Teoría', 'UD1 Práctica', 'Repesca UD1', 'Repesca UD1 Teoría', 'Repesca UD1 Práctica', 'Otra'])
+            ->assertDontSeeHtml('id="btn-repesca-'.$ud1->id.'"')
+            ->assertDontSeeHtml('id="btn-repesca-'.$repesca->id.'"')
+            ->assertDontSeeHtml('id="btn-nueva-parte-'.$repesca->id.'"')
+            ->assertSeeHtml('href="'.route('asignaturas.pruebas.partes', [$this->mates->id, $ud1->id]).'" wire:navigate
+            id="btn-notas-prueba-'.$repesca->id.'"');
+        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $repesca])->assertStatus(404);
+
+        // Una sola repesca por UD, la repesca no tiene repesca y no se le meten partes.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])->call('crearRepesca', $ud1->id)->assertSet('abrir', false);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])->call('crearRepesca', $repesca->id)->assertSet('abrir', false);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])->call('crear', $this->primera->id, $repesca->id)->assertSet('abrir', false);
+
+        // La de una UD sin partes no las tiene. Ni ella ni su UD cambian de evaluación ni pasan a
+        // tener partes, y la repesca sigue sin peso.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crearRepesca', $otra->id)
+            ->assertSet('puntuacion_maxima', '10')->assertSet('fecha', '')
+            ->set('fecha', '2026-12-11')->call('guardar')->assertHasNoErrors();
+        $repescaOtra = Prueba::where('nombre', 'Repesca Otra')->firstOrFail();
+        $this->assertSame([$otra->id, false, 0.0, '2026-12-11'], [$repescaOtra->repesca_de_id, $repescaOtra->con_partes, $repescaOtra->peso, $repescaOtra->fecha->toDateString()]);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $repescaOtra->id)->assertSet('repescaDeId', $otra->id)->assertSet('esRepesca', true)
+            ->set('peso', '30')->set('con_partes', true)->set('evaluacion_id', $this->segunda->id)->set('fecha', '2027-02-01')
+            ->call('guardar')->assertHasErrors(['fecha']);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $repescaOtra->id)
+            ->set('peso', '30')->set('con_partes', true)->set('evaluacion_id', $this->segunda->id)
+            ->call('guardar')->assertHasNoErrors();
+        $this->assertSame([0.0, false, $this->primera->id], [$repescaOtra->fresh()->peso, $repescaOtra->fresh()->con_partes, $repescaOtra->fresh()->evaluacion_id]);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $otra->id)->set('con_partes', true)->call('guardar')->assertHasErrors(['con_partes']);
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('editar', $otra->id)->set('evaluacion_id', $this->segunda->id)->set('fecha', '2027-02-01')->call('guardar')->assertHasErrors(['evaluacion_id']);
+
+        // Arrastrando: las partes de la repesca no salen de ella (dentro sí se ordenan), en la
+        // repesca no entra nada, y ni la repesca ni la UD con repesca entran en otra prueba.
+        $this->prueba('Suelta', $this->primera, '2026-11-03', peso: '10');
+        $suelta = Prueba::where('nombre', 'Suelta')->firstOrFail();
+        $lista = Livewire::test(Lista::class, ['asignatura' => $this->mates]);
+        $lista->call('soltar', $rTeoria->id, $otra->id, 'despues');
+        $lista->call('soltar', $suelta->id, $repesca->id, 'dentro');
+        $lista->call('soltar', $repescaOtra->id, $ud1->id, 'dentro');
+        $lista->call('soltar', $otra->id, $ud1->id, 'dentro');
+        $this->assertSame([$repesca->id, null, null, null], [$rTeoria->fresh()->prueba_id, $suelta->fresh()->prueba_id, $repescaOtra->fresh()->prueba_id, $otra->fresh()->prueba_id]);
+        $lista->call('soltar', $rPractica->id, $rTeoria->id, 'antes');
+        $this->assertSame([$rPractica->id, $rTeoria->id], $repesca->partes()->get()->modelKeys());
+
+        // La parte de la UD que tiene la suya en la repesca no se borra; la UD sí, con todo.
+        $this->nota($rTeoria, 8);
+        $lista->call('ejecutarEliminarFisico', $teoria->id);
+        $this->assertNotNull($teoria->fresh());
+        $lista->call('ejecutarEliminarFisico', $ud1->id);
+        $this->assertSame(['Otra', 'Repesca Otra', 'Suelta'], Prueba::orderBy('orden')->pluck('nombre')->all());
+        $this->assertSame(0, PruebaNota::count());
+    }
+
+    public function test_la_ud_con_partes_se_queda_parte_por_parte_con_la_mas_alta(): void
+    {
+        // Un test y unas cuestiones al 50 %, con mínimo de 5 en cada parte; todos sacaron 7 y 2,5.
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id)
+            ->set('nombre', 'Examen')->set('peso', '40')->set('con_partes', true)
+            ->call('guardar')->assertHasNoErrors();
+        $examen = Prueba::where('nombre', 'Examen')->firstOrFail();
+        foreach (['Test', 'Cuestiones'] as $nombre) {
+            Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+                ->call('crear', $this->primera->id, $examen->id)
+                ->set('nombre', $nombre)->set('fecha', '2026-10-20')->set('puntuacion_maxima', '10')->set('peso', '50')
+                ->call('guardar')->assertHasNoErrors();
+        }
+        [$test, $cuestiones] = $examen->partes;
+
+        $ana = $this->apunte;
+        $bea = $this->alumno('Bea', 'Álvarez');
+        $carlos = $this->alumno('Carlos', 'Zamora');
+        $dani = $this->alumno('Dani', 'Pérez');
+        $eva = $this->alumno('Eva', 'Muñoz');
+        foreach ([$ana, $bea, $carlos, $dani, $eva] as $apunte) {
+            $this->nota($test, 7, $apunte);
+            $this->nota($cuestiones, 2.5, $apunte);
+        }
+        // A Ana y a Bea se les subió a mano la nota de la UD a 5.
+        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $examen])
+            ->set("finales.{$ana->id}", '5')->set("finales.{$bea->id}", '5');
+
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crearRepesca', $examen->id)->set('fecha', '2026-12-10')->call('guardar')->assertHasNoErrors();
+        $repesca = Prueba::where('nombre', 'Repesca Examen')->firstOrFail();
+        [$rTest, $rCuestiones] = $repesca->partes;
+
+        // Bea repesca solo las cuestiones; Carlos, todo (en el test saca menos); Dani deja el
+        // test en NP; Eva repesca todo, pero en las cuestiones no llega al mínimo.
+        $this->nota($rCuestiones, 6, $bea);
+        $this->nota($rTest, 5, $carlos);
+        $this->nota($rCuestiones, 6, $carlos);
+        $this->np($rTest, $dani);
+        $this->nota($rCuestiones, 6, $dani);
+        $this->nota($rTest, 8, $eva);
+        $this->nota($rCuestiones, 4, $eva);
+
+        $finales = $examen->notasFinales();
+        // La nota de la UD es la de siempre, con su retoque; la que cuenta es la de con repesca.
+        // Ana no se ha presentado: con repesca, la suya retocada.
+        $this->assertSame([5.0, true, 5.0], [$finales[$ana->id]['final'], $finales[$ana->id]['retocada'], $finales[$ana->id]['conRepesca']]);
+        // A Bea la repesca no le quita el retoque de la UD.
+        $this->assertSame([5.0, true, 6.5], [$finales[$bea->id]['final'], $finales[$bea->id]['retocada'], $finales[$bea->id]['conRepesca']]);
+        $this->assertSame([$test->id => 7.0, $cuestiones->id => 2.5], $finales[$carlos->id]['partes']);
+        $this->assertSame([$test->id => 5.0, $cuestiones->id => 6.0], $finales[$carlos->id]['repesca']);
+        $this->assertSame([$test->id => 7.0, $cuestiones->id => 6.0], $finales[$carlos->id]['quedan']);
+        $this->assertSame([4.75, 6.5], [$finales[$carlos->id]['final'], $finales[$carlos->id]['conRepesca']]);
+        $this->assertSame((float) Prueba::NP, $finales[$dani->id]['quedan'][$test->id]);
+        $this->assertSame(3.0, $finales[$dani->id]['conRepesca']);
+        $this->assertSame(4.0, $finales[$eva->id]['conRepesca']);
+
+        // En la evaluación, la UD sale con su nota, las partes de la repesca con lo que sacó cada
+        // uno en ella, y detrás «Examen con repesca», que es con la que cuenta la UD.
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $conRepesca = "con-repesca-{$examen->id}";
+        $this->assertSame([$test->id, $cuestiones->id, $examen->id, $rTest->id, $rCuestiones->id, $conRepesca], $cuadro->columnas->pluck('id')->all());
+        $this->assertSame('Examen con repesca', $cuadro->columnas->last()->nombre);
+        $this->assertSame([5.0, 6.5, 6.5, 3.0, 4.0], array_map(fn ($a) => $cuadro->finales[$a->id]['final'], [$ana, $bea, $carlos, $dani, $eva]));
+        $this->assertSame([7.0, 4.75, 5.0, 6.5, null], [$cuadro->notas[$carlos->id][$test->id], $cuadro->notas[$carlos->id][$examen->id], $cuadro->notas[$carlos->id][$rTest->id], $cuadro->notas[$carlos->id][$conRepesca], $cuadro->notas[$bea->id][$rTest->id]]);
+        $this->assertSame(route('asignaturas.pruebas.partes', [$this->mates->id, $examen->id]), $cuadro->enlace($cuadro->columnas->last()));
+        $this->assertSame(40.0, $cuadro->sumaPesos);
+        $pdf = app(\App\Http\Controllers\PruebasNotasPdfController::class)(
+            \Illuminate\Http\Request::create('/', 'GET', ['evaluacion_id' => $this->primera->id]),
+            $this->mates
+        );
+        $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
+
+        // La pantalla de la UD lleva, detrás de la nota final, las partes de la repesca y la nota con repesca.
+        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $examen])
+            ->assertSeeInOrder(['Test', 'Cuestiones', 'Nota final', 'Repesca Test', 'Repesca Cuestiones', 'Examen con repesca'])
+            ->assertSeeHtml('id="con-repesca-'.$carlos->id.'">6,5</td>');
+    }
+
+    public function test_la_ud_sin_partes_se_queda_con_la_mas_alta(): void
+    {
+        $this->prueba('Parcial', $this->primera, '2026-10-10', '10', '40');
+        $parcial = Prueba::where('nombre', 'Parcial')->firstOrFail();
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crearRepesca', $parcial->id)->set('fecha', '2026-12-10')->call('guardar')->assertHasNoErrors();
+        $repesca = Prueba::where('nombre', 'Repesca Parcial')->firstOrFail();
+
+        $ana = $this->apunte;
+        $bea = $this->alumno('Bea', 'Álvarez');
+        $carlos = $this->alumno('Carlos', 'Zamora');
+        $dani = $this->alumno('Dani', 'Pérez');
+        $eva = $this->alumno('Eva', 'Muñoz');
+        $fran = $this->alumno('Fran', 'Gil');
+        $this->nota($parcial, 4, $ana);
+        $this->nota($parcial, 6, $bea);
+        $this->nota($parcial, 5, $carlos);
+        $this->nota($parcial, 5, $eva);
+
+        // Las notas de la repesca se ponen como en cualquier prueba, NP incluido.
+        Livewire::test(Notas::class, ['asignatura' => $this->mates, 'prueba' => $repesca])
+            ->set("notas.{$ana->id}.nota", '3')
+            ->set("notas.{$bea->id}.nota", '8')
+            ->set("notas.{$carlos->id}.nota", 'NP')
+            ->set("notas.{$dani->id}.nota", '7')
+            ->assertHasNoErrors();
+
+        // La más alta de las dos; NP es NP; sin nota en la repesca, la de la UD; sin nota en ninguna, nada.
+        $notas = $parcial->notasConRepesca();
+        ksort($notas);
+        $this->assertSame([$ana->id => 4.0, $bea->id => 8.0, $carlos->id => (float) Prueba::NP, $dani->id => 7.0, $eva->id => 5.0], $notas);
+
+        // En la evaluación, la columna de la UD lleva su nota, la de la repesca lo que sacó en ella
+        // y «Parcial con repesca», la que queda, que es con la que cuenta.
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $conRepesca = "con-repesca-{$parcial->id}";
+        $this->assertSame([$parcial->id, $repesca->id, $conRepesca], $cuadro->columnas->pluck('id')->all());
+        $this->assertSame([4.0, 3.0, 4.0], [$cuadro->notas[$ana->id][$parcial->id], $cuadro->notas[$ana->id][$repesca->id], $cuadro->notas[$ana->id][$conRepesca]]);
+        $this->assertSame([null, 7.0, 7.0], [$cuadro->notas[$dani->id][$parcial->id], $cuadro->notas[$dani->id][$repesca->id], $cuadro->notas[$dani->id][$conRepesca]]);
+        $this->assertSame(
+            [4.0, 8.0, (float) Prueba::NP, 7.0, 5.0, null],
+            array_map(fn ($a) => $cuadro->finales[$a->id]['final'], [$ana, $bea, $carlos, $dani, $eva, $fran])
+        );
+    }
+
+    public function test_el_zip_y_el_borrado_del_horario_llevan_las_repescas(): void
+    {
+        [$ud1, $teoria] = $this->ud1ConPartes();
+        [$repesca, $rTeoria] = $this->repescaDeUd1($ud1);
+        $this->nota($teoria, 4);
+        $this->nota($rTeoria, 9);
+
+        Storage::fake('coms');
+        Storage::fake('local');
+        $zip = app(HorarioExportador::class)->exportar($this->horario);
+        Storage::disk('local')->put('tmp/horario.zip', Storage::disk('coms')->get($zip));
+        app(ImportadorZipHorario::class)->importar('tmp/horario.zip');
+
+        $copia = Horario::where('id', '!=', $this->horario->id)->firstOrFail();
+        $copiadas = Prueba::whereIn('asignatura_id', Asignatura::where('horario_id', $copia->id)->select('id'))->get()->keyBy('nombre');
+        $this->assertSame($copiadas['UD1']->id, $copiadas['Repesca UD1']->repesca_de_id);
+        $this->assertSame($copiadas['UD1 Teoría']->id, $copiadas['Repesca UD1 Teoría']->repesca_de_id);
+        $this->assertSame($copiadas['Repesca UD1']->id, $copiadas['Repesca UD1 Teoría']->prueba_id);
+        $this->assertNull($copiadas['UD1']->repesca_de_id);
+        $apunte = AsignaturaAlumno::whereIn('asignatura_id', Asignatura::where('horario_id', $copia->id)->select('id'))->firstOrFail();
+        $this->assertSame(9.0, $copiadas['UD1']->notasFinales()[$apunte->id]['quedan'][$copiadas['UD1 Teoría']->id]);
+
+        app(HorarioEliminador::class)->eliminar($copia);
+        $this->assertSame(6, Prueba::count());
     }
 }

@@ -47,7 +47,7 @@
                             <th class="py-3 px-6">{{ __('Grupo') }}</th>
                             @foreach ($cuadro->columnas as $prueba)
                                 <th @class(['py-3 px-4 text-right', 'text-gray-500' => $prueba->prueba_id])>
-                                    <a href="{{ route($prueba->con_partes ? 'asignaturas.pruebas.partes' : 'asignaturas.pruebas.notas', [$cuadro->asignatura->id, $prueba->id]) }}" wire:navigate
+                                    <a href="{{ $cuadro->enlace($prueba) }}" wire:navigate
                                         class="underline" title="{{ __('Ver las notas de esta prueba') }}">{{ $prueba->nombre }}</a>
                                     <span class="font-normal whitespace-nowrap">
                                         @if ($prueba->prueba_id)

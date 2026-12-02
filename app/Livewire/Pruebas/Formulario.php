@@ -31,6 +31,23 @@ class Formulario extends Component
 
     public string $contenedoraNombre = '';
 
+    /**
+     * La UD que repesca la repesca que se crea o se modifica (las partes de una repesca no lo
+     * llevan aquí: van con su prueba). La repesca es un examen igual que su UD, en su misma
+     * evaluación y sin peso propio; al crearla se copian sus partes (ver colocarRepesca).
+     */
+    #[Locked]
+    public ?int $repescaDeId = null;
+
+    public string $repescaDeNombre = '';
+
+    /** Si es una repesca o la parte de una: no tiene peso ni nota mínima que poner (cuentan los de la UD). */
+    #[Locked]
+    public bool $esRepesca = false;
+
+    /** Si la prueba que se modifica tiene repesca: ya no cambia de evaluación ni pasa a tener o no partes. */
+    public bool $tieneRepesca = false;
+
     public $evaluacion_id = '';
     public string $nombre = '';
     public string $fecha = '';
@@ -85,8 +102,9 @@ class Formulario extends Component
                     ->where('evaluacion_id', $this->evaluacion_id ?: 0)
                     ->ignore($this->itemId),
             ],
-            // La prueba con partes no lleva fecha (la llevan sus partes); las demás, sí.
-            'fecha'             => $this->con_partes ? ['nullable'] : ['required', 'date'],
+            // La prueba con partes no lleva fecha (la llevan sus partes); las demás, sí. La de
+            // una repesca nueva con partes es la de sus partes.
+            'fecha'             => $this->con_partes && ! $this->creandoRepesca() ? ['nullable'] : ['required', 'date'],
             // La prueba con partes no tiene puntuación máxima; a cambio, tiene nota mínima por parte.
             // Tampoco la escribe la que se califica con palabras: es siempre sobre 1.
             // En un test es el número de preguntas: un entero.
@@ -103,6 +121,11 @@ class Formulario extends Component
             'peso'              => ['required', 'numeric', 'min:0', 'max:100'],
             'con_partes'        => ['boolean'],
         ];
+    }
+
+    private function creandoRepesca(): bool
+    {
+        return $this->repescaDeId !== null && $this->itemId === null;
     }
 
     /** Si lo elegido en el formulario es calificar con un número (una prueba con partes y un test no eligen). */
@@ -148,11 +171,12 @@ class Formulario extends Component
     #[On('abrir-crear-prueba')]
     public function crear($evaluacionId = null, $pruebaId = null)
     {
-        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'es_test', 'incorrectas_por_correcta', 'peso', 'con_partes', 'nota_minima', 'notasQueNoCaben']);
+        $this->reset(['itemId', 'tieneNotas', 'tienePartes', 'contenedoraId', 'contenedoraNombre', 'repescaDeId', 'repescaDeNombre', 'esRepesca', 'tieneRepesca', 'evaluacion_id', 'nombre', 'fecha', 'puntuacion_maxima', 'tipo_calificacion', 'es_test', 'incorrectas_por_correcta', 'peso', 'con_partes', 'nota_minima', 'notasQueNoCaben']);
         $this->evaluacion_id = $evaluacionId ?: '';
 
         if ($pruebaId) {
-            $contenedora = $this->contenedoras()->find($pruebaId);
+            // En una repesca no se meten partes: son las de su UD.
+            $contenedora = $this->contenedoras()->whereNull('repesca_de_id')->find($pruebaId);
             if (! $contenedora) {
                 return;
             }
@@ -161,6 +185,37 @@ class Formulario extends Component
 
         $this->resetValidation();
         $this->abrir = true;
+    }
+
+    /**
+     * Nueva repesca de la UD $pruebaId: un examen igual, en su evaluación, con el mismo tipo,
+     * puntuación y partes; se pone el nombre y la fecha.
+     */
+    #[On('abrir-crear-repesca')]
+    public function crearRepesca($pruebaId)
+    {
+        $ud = $this->repescables()->find($pruebaId);
+        if (! $ud) {
+            return;
+        }
+
+        $this->crear($ud->evaluacion_id);
+        $this->cargar($ud);
+        $this->repescaDeId = $ud->id;
+        $this->repescaDeNombre = $ud->nombre;
+        $this->esRepesca = true;
+        $this->nombre = mb_substr(__('Repesca').' '.$ud->nombre, 0, 100);
+        $this->fecha = '';
+        $this->peso = '0';
+    }
+
+    /** Las pruebas de la asignatura que se pueden repescar: las sueltas que no son repescas y aún no tienen la suya. */
+    private function repescables()
+    {
+        return Prueba::where('asignatura_id', $this->asignaturaId)
+            ->whereNull('prueba_id')
+            ->whereNull('repesca_de_id')
+            ->whereDoesntHave('repescas');
     }
 
     /** Las pruebas de la asignatura que pueden llevar partes dentro. */
@@ -184,10 +239,26 @@ class Formulario extends Component
         if (! $item) {
             return;
         }
-        $this->reset(['contenedoraId', 'contenedoraNombre', 'notasQueNoCaben']);
+        $this->reset(['contenedoraId', 'contenedoraNombre', 'repescaDeId', 'repescaDeNombre', 'notasQueNoCaben']);
         $this->itemId = $item->id;
         $this->tieneNotas = ! $item->con_partes && $item->notas()->exists();
         $this->tienePartes = $item->partes()->exists();
+        $this->tieneRepesca = $item->repescas()->exists();
+        $this->esRepesca = $item->esRepesca();
+        $this->cargar($item);
+        if ($item->contenedora) {
+            $this->deContenedora($item->contenedora);
+        } elseif ($item->repescada) {
+            $this->repescaDeId = $item->repescada->id;
+            $this->repescaDeNombre = $item->repescada->nombre;
+        }
+        $this->resetValidation();
+        $this->abrir = true;
+    }
+
+    /** Los datos de $item, a las casillas. */
+    private function cargar(Prueba $item): void
+    {
         $this->evaluacion_id = $item->evaluacion_id;
         $this->nombre = $item->nombre;
         $this->fecha = $item->fecha?->toDateString() ?? '';
@@ -200,11 +271,6 @@ class Formulario extends Component
         $this->peso = str_replace(',', '.', Prueba::numero($item->peso));
         $this->con_partes = $item->con_partes;
         $this->nota_minima = str_replace(',', '.', Prueba::numero($item->nota_minima));
-        if ($item->contenedora) {
-            $this->deContenedora($item->contenedora);
-        }
-        $this->resetValidation();
-        $this->abrir = true;
     }
 
     /** Lo que se toque después de ver las notas que no caben cambia cuáles son: se vuelven a mirar al guardar. */
@@ -256,6 +322,21 @@ class Formulario extends Component
             $this->con_partes = false;
             $this->evaluacion_id = $contenedora->evaluacion_id;
         }
+        // La repesca va en la evaluación de su UD, sin peso propio, y tiene partes si su UD
+        // las tiene. La nueva, solo si la UD aún no tiene repesca.
+        $ud = match (true) {
+            $this->repescaDeId === null => null,
+            $this->itemId !== null      => Prueba::where('asignatura_id', $this->asignaturaId)->find($this->repescaDeId),
+            default                     => $this->repescables()->find($this->repescaDeId),
+        };
+        if ($this->repescaDeId !== null && ! $ud) {
+            return;
+        }
+        if ($ud) {
+            $this->evaluacion_id = $ud->evaluacion_id;
+            $this->con_partes = $ud->con_partes;
+            $this->peso = '0';
+        }
         // Una prueba con partes no tiene notas propias: no puede ser un test.
         if ($this->con_partes) {
             $this->es_test = false;
@@ -272,10 +353,13 @@ class Formulario extends Component
             default                                                         => $data['puntuacion_maxima'],
         };
         $data['nota_minima'] = $data['con_partes'] ? $data['nota_minima'] : 5;
+        // La fecha de una repesca nueva con partes es la de sus partes.
+        $fechaPartes = $this->creandoRepesca() && $data['con_partes'] ? $data['fecha'] : null;
         $data['fecha'] = $data['con_partes'] ? null : $data['fecha'];
 
         $evaluacion = $this->evaluaciones()->firstWhere('id', (int) $data['evaluacion_id']);
-        if ($data['fecha'] !== null && ($data['fecha'] < $evaluacion->fecha_inicio->toDateString() || $data['fecha'] > $evaluacion->fecha_fin->toDateString())) {
+        $fecha = $data['fecha'] ?? $fechaPartes;
+        if ($fecha !== null && ($fecha < $evaluacion->fecha_inicio->toDateString() || $fecha > $evaluacion->fecha_fin->toDateString())) {
             $this->addError('fecha', __('La fecha debe estar dentro de la evaluación (:inicio – :fin).', [
                 'inicio' => $evaluacion->fecha_inicio->format('d/m/Y'),
                 'fin'    => $evaluacion->fecha_fin->format('d/m/Y'),
@@ -299,6 +383,13 @@ class Formulario extends Component
             }
             if ($prueba->partes()->exists() && (! $data['con_partes'] || (int) $data['evaluacion_id'] !== $prueba->evaluacion_id)) {
                 $this->addError($data['con_partes'] ? 'evaluacion_id' : 'con_partes', __('Esta prueba tiene partes dentro: antes hay que sacarlas.'));
+
+                return;
+            }
+
+            // Con repesca, la UD se queda en su evaluación y con partes o sin ellas, como su repesca.
+            if ($prueba->repescas()->exists() && ($data['con_partes'] !== $prueba->con_partes || (int) $data['evaluacion_id'] !== $prueba->evaluacion_id)) {
+                $this->addError($data['con_partes'] !== $prueba->con_partes ? 'con_partes' : 'evaluacion_id', __('Esta prueba tiene repesca: no se puede cambiar.'));
 
                 return;
             }
@@ -354,16 +445,66 @@ class Formulario extends Component
             });
             $this->dispatch('toast-success', ['title' => __('Prueba modificada')]);
         } else {
-            Prueba::create($data + [
-                'asignatura_id' => $this->asignaturaId,
-                'prueba_id'     => $contenedora?->id,
-                'estado_id'     => Prueba::ESTADO_ACTIVO,
-            ]);
-            $this->dispatch('toast-success', ['title' => __('Prueba creada')]);
+            DB::transaction(function () use ($data, $contenedora, $ud, $fechaPartes) {
+                $prueba = Prueba::create($data + [
+                    'asignatura_id' => $this->asignaturaId,
+                    'prueba_id'     => $contenedora?->id,
+                    'repesca_de_id' => $ud?->id,
+                    'estado_id'     => Prueba::ESTADO_ACTIVO,
+                ]);
+                if ($ud) {
+                    $this->colocarRepesca($prueba, $ud, $fechaPartes);
+                }
+            });
+            $this->dispatch('toast-success', ['title' => $ud ? __('Repesca creada') : __('Prueba creada')]);
         }
 
         $this->dispatch('prueba-guardado');
         $this->cerrar();
+    }
+
+    /**
+     * La repesca nueva va justo detrás de su UD en la lista. La de una UD con partes lleva
+     * copia de sus partes activas, cada una repescando la suya: mismos datos, con «Repesca»
+     * delante del nombre y la fecha de la repesca.
+     */
+    private function colocarRepesca(Prueba $repesca, Prueba $ud, ?string $fecha): void
+    {
+        Prueba::where('asignatura_id', $this->asignaturaId)
+            ->where('orden', '>', $ud->orden)
+            ->whereKeyNot($repesca->id)
+            ->increment('orden');
+        $repesca->update(['orden' => $ud->orden + 1]);
+
+        foreach ($ud->partes()->where('estado_id', Prueba::ESTADO_ACTIVO)->get() as $parte) {
+            Prueba::create([
+                'asignatura_id'            => $this->asignaturaId,
+                'evaluacion_id'            => $repesca->evaluacion_id,
+                'prueba_id'                => $repesca->id,
+                'repesca_de_id'            => $parte->id,
+                'nombre'                   => $this->nombreLibre(__('Repesca').' '.$parte->nombre, $repesca->evaluacion_id),
+                'fecha'                    => $fecha,
+                'puntuacion_maxima'        => $parte->puntuacion_maxima,
+                'tipo_calificacion'        => $parte->tipo_calificacion,
+                'es_test'                  => $parte->es_test,
+                'incorrectas_por_correcta' => $parte->incorrectas_por_correcta,
+                'peso'                     => $parte->peso,
+                'con_partes'               => false,
+                'nota_minima'              => $parte->nota_minima,
+                'estado_id'                => Prueba::ESTADO_ACTIVO,
+            ]);
+        }
+    }
+
+    /** $nombre, o con « 2», « 3»… detrás si en la evaluación ya hay una prueba que se llama así. */
+    private function nombreLibre(string $nombre, int $evaluacionId): string
+    {
+        $libre = mb_substr($nombre, 0, 100);
+        for ($n = 2; Prueba::where('asignatura_id', $this->asignaturaId)->where('evaluacion_id', $evaluacionId)->where('nombre', $libre)->exists(); $n++) {
+            $libre = mb_substr($nombre, 0, 100 - strlen(" {$n}"))." {$n}";
+        }
+
+        return $libre;
     }
 
     public function cerrar()

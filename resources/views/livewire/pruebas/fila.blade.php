@@ -74,12 +74,21 @@
         @endswitch
     @endforeach
     <td class="px-4 whitespace-nowrap">
-        {{-- De una prueba con partes, el resumen con la nota final; de las demás, sus notas. --}}
-        <a href="{{ route($item->con_partes ? 'asignaturas.pruebas.partes' : 'asignaturas.pruebas.notas', [$asignaturaId, $item->id]) }}" wire:navigate
+        {{-- De una prueba con partes, el resumen con la nota final; de las demás, sus notas. La
+             repesca con partes se ve en el resumen de su UD. --}}
+        <a href="{{ route($item->con_partes ? 'asignaturas.pruebas.partes' : 'asignaturas.pruebas.notas', [$asignaturaId, $item->con_partes && $item->esRepesca() ? $item->repesca_de_id : $item->id]) }}" wire:navigate
             id="btn-notas-prueba-{{ $item->id }}" title="{{ $item->con_partes ? __('Notas de las partes y nota final') : __('Notas') }}"
             class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
             <i class="fa-solid {{ $item->con_partes ? 'fa-table-list' : 'fa-pen-to-square' }}"> </i>
         </a>
+        {{-- Una prueba suelta que no es una repesca puede tener la suya (solo una). --}}
+        @if (! $esParte && ! $item->esRepesca() && ! $item->repescas_count)
+            <x-button type="button" class="btn btn-nuevo mr-1" id="btn-repesca-{{ $item->id }}"
+                wire:click="$dispatch('abrir-crear-repesca', {pruebaId: {{ $item->id }}})"
+                title="{{ __('Repesca') }}">
+                <i class="fa-solid fa-rotate-right"> </i>
+            </x-button>
+        @endif
         <x-button type="button" class="btn-editar" id="btn-editar-prueba-{{ $item->id }}"
             wire:click="$dispatch('prueba-editar', {id: {{ $item->id }}})"
             title="{{ __('Modificar') }}">
@@ -100,7 +109,8 @@
                 <i class="fa-solid fa-arrow-rotate-left"> </i>
             </x-button>
         @endif
-        @if ($item->con_partes)
+        {{-- En una repesca no se meten partes: son las de su UD. --}}
+        @if ($item->con_partes && ! $item->esRepesca())
             <x-button type="button" class="btn btn-nuevo ml-1" id="btn-nueva-parte-{{ $item->id }}"
                 wire:click="$dispatch('abrir-crear-prueba', {evaluacionId: {{ $item->evaluacion_id }}, pruebaId: {{ $item->id }}})"
                 title="{{ __('Nueva parte') }}">

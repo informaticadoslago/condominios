@@ -2,17 +2,25 @@
     <x-slot name="title">
         @if ($contenedoraId)
             {{ $itemId ? __('Modificar parte de :prueba', ['prueba' => $contenedoraNombre]) : __('Nueva parte de :prueba', ['prueba' => $contenedoraNombre]) }}
+        @elseif ($repescaDeId)
+            {{ $itemId ? __('Modificar repesca de :prueba', ['prueba' => $repescaDeNombre]) : __('Nueva repesca de :prueba', ['prueba' => $repescaDeNombre]) }}
         @else
             {{ $itemId ? __('Modificar prueba') : __('Nueva prueba') }}
         @endif
     </x-slot>
 
     <x-slot name="content">
+        @if ($repescaDeId)
+            <p class="mb-4 text-sm" id="pr-aviso-repesca">
+                {{ __(':prueba conserva su nota, y con lo que saque cada alumno en la repesca sale «:prueba con repesca», que es la que cuenta en la evaluación: la más alta de las dos (en cada parte, si tiene partes); vacía, la de :prueba; NP (-1) cuenta 0. La repesca no tiene peso propio.', ['prueba' => $repescaDeNombre]) }}
+            </p>
+        @endif
         <div>
             <x-label for="pr-evaluacion" :value="__('Evaluación')" />
-            {{-- La de una parte es la de su prueba, y la de una prueba con partes dentro no se cambia. --}}
+            {{-- La de una parte es la de su prueba, la de una repesca es la de su UD, y la de una
+                 prueba con partes dentro o con repesca no se cambia. --}}
             <x-select id="pr-evaluacion" class="block mt-1 w-full py-3 disabled:opacity-50" wire:model="evaluacion_id"
-                :disabled="$contenedoraId || $tienePartes">
+                :disabled="$contenedoraId || $tienePartes || $esRepesca || $tieneRepesca">
                 <option value="">{{ __('--') }}</option>
                 @foreach ($evaluaciones as $evaluacion)
                     <option value="{{ $evaluacion->id }}">{{ $evaluacion->curso->nombre }} · {{ $evaluacion->nombre }}</option>
@@ -37,31 +45,35 @@
                 <x-input-error for="es_test" class="mt-2" />
             </div>
         @endunless
-        {{-- La prueba con partes no lleva fecha: la llevan sus partes. --}}
-        @unless ($con_partes)
+        {{-- La prueba con partes no lleva fecha: la llevan sus partes. Al crear la repesca de una
+             con partes, sí: es la de sus partes. --}}
+        @if (! $con_partes || ($repescaDeId && ! $itemId))
             <div class="mt-4">
                 <x-label for="pr-fecha" :value="__('Fecha')" />
                 <x-input id="pr-fecha" class="block mt-1 w-full" type="date" wire:model="fecha" />
                 <x-input-error for="fecha" class="mt-2" />
             </div>
-        @endunless
+        @endif
         {{-- Una parte no lleva partes: la casilla solo sale en las pruebas sueltas. --}}
         @unless ($contenedoraId)
             <div class="mt-4">
                 <label class="flex items-center gap-2 text-sm cursor-pointer" for="pr-con-partes">
                     <input type="checkbox" id="pr-con-partes" wire:model.live="con_partes" class="rounded disabled:opacity-50"
-                        @disabled($tienePartes || $tieneNotas || $es_test) />
+                        @disabled($tienePartes || $tieneNotas || $es_test || $esRepesca || $tieneRepesca) />
                     {{ __('Tiene partes (teoría, práctica…): su nota es la media de ellas') }}
                 </label>
                 <x-input-error for="con_partes" class="mt-2" />
             </div>
         @endunless
+        {{-- En una repesca cuenta la nota mínima de su UD. --}}
         @if ($con_partes)
-            <div class="mt-4">
-                <x-label for="pr-minima" :value="__('Nota mínima en cada parte para hacer media (0 = sin mínimo)')" />
-                <x-input id="pr-minima" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="nota_minima" placeholder="5" />
-                <x-input-error for="nota_minima" class="mt-2" />
-            </div>
+            @unless ($esRepesca)
+                <div class="mt-4">
+                    <x-label for="pr-minima" :value="__('Nota mínima en cada parte para hacer media (0 = sin mínimo)')" />
+                    <x-input id="pr-minima" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="nota_minima" placeholder="5" />
+                    <x-input-error for="nota_minima" class="mt-2" />
+                </div>
+            @endunless
         @elseif (! $es_test)
             <div class="mt-4">
                 <x-label for="pr-calificacion" :value="__('Se califica con')" />
@@ -88,11 +100,14 @@
                 @endif
             </div>
         @endif
-        <div class="mt-4">
-            <x-label for="pr-peso" :value="$contenedoraId ? __('Peso dentro de :prueba (%)', ['prueba' => $contenedoraNombre]) : __('Peso en la evaluación (%)')" />
-            <x-input id="pr-peso" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="peso" placeholder="20" />
-            <x-input-error for="peso" class="mt-2" />
-        </div>
+        {{-- La repesca no tiene peso propio, y en sus partes cuenta el de las partes de su UD. --}}
+        @unless ($esRepesca)
+            <div class="mt-4">
+                <x-label for="pr-peso" :value="$contenedoraId ? __('Peso dentro de :prueba (%)', ['prueba' => $contenedoraNombre]) : __('Peso en la evaluación (%)')" />
+                <x-input id="pr-peso" class="block mt-1 w-full" type="text" inputmode="decimal" wire:model="peso" placeholder="20" />
+                <x-input-error for="peso" class="mt-2" />
+            </div>
+        @endunless
         @if ($es_test && ! $con_partes)
             <div class="mt-4">
                 <x-label for="pr-preguntas" :value="__('Preguntas en total')" />

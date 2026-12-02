@@ -15,6 +15,11 @@ use Livewire\Component;
  * (que se pone en la pantalla de notas de esa parte) y la nota final de la prueba, que es
  * la media de las partes (ver Prueba::mediaDePartes) y se puede retocar a mano o con las
  * flechas, al entero de arriba o de abajo. El retoque vale mientras la media no cambie.
+ *
+ * Si la prueba tiene repesca, detrás de la nota final (la de todos, sin la repesca) salen
+ * las partes de la repesca y la nota con repesca, que es la que cuenta en la evaluación (ver
+ * Prueba::notasFinales). La repesca con partes no tiene esta pantalla: lo suyo se ve aquí,
+ * en la de su UD.
  */
 class NotasPartes extends Component
 {
@@ -29,6 +34,7 @@ class NotasPartes extends Component
         // Solo pruebas con partes de esa asignatura, del horario abierto, y solo si es de profesor.
         abort_unless(
             $prueba->con_partes
+                && ! $prueba->esRepesca()
                 && $prueba->asignatura_id == $asignatura->id
                 && $asignatura->horario_id == session('horario_actual_id')
                 && $asignatura->horario?->esDeProfesor(),
@@ -115,6 +121,8 @@ class NotasPartes extends Component
         return view('livewire.pruebas.notas-partes', [
             'prueba'     => $prueba,
             'partes'     => $partes,
+            // [id de la parte => su parte en la repesca], de las que la tienen.
+            'repescas'   => $partes->mapWithKeys(fn (Prueba $parte) => [$parte->id => $parte->repescaActiva()])->filter(),
             'sumaPartes' => (float) $partes->sum('peso'),
             'apuntes'    => $apuntes,
             'notas'      => $notas,

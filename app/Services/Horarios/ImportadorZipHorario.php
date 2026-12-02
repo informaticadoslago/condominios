@@ -76,8 +76,9 @@ class ImportadorZipHorario
 
                         $horarioId = null;
                         $duracionSesion = 0;
-                        // [id nuevo de la parte => id original de su prueba]: ver más abajo.
-                        $partesPendientes = [];
+                        // [id nuevo de la prueba => [columna => id original de la prueba a la que
+                        // apunta]], en prueba_id y repesca_de_id: ver más abajo.
+                        $enlacesPendientes = [];
 
                         foreach (self::ORDEN_TABLAS as $tabla) {
                             if (! isset($bloques[$tabla])) {
@@ -91,11 +92,19 @@ class ImportadorZipHorario
                                 $idOriginal = isset($datosOriginales['id']) ? (int) $datosOriginales['id'] : null;
                                 unset($datos['id']);
 
-                                // Una parte puede venir antes que la prueba que la lleva dentro: se
-                                // inserta sin ella y se enlaza cuando ya están todas las pruebas.
-                                $pruebaOriginal = $tabla === 'pruebas_evaluables' ? ($datos['prueba_id'] ?? null) : null;
+                                // Una parte puede venir antes que la prueba que la lleva dentro, y una
+                                // repesca antes que lo que repesca: se inserta sin ellas y se enlaza
+                                // cuando ya están todas las pruebas.
+                                $enlaces = [];
                                 if ($tabla === 'pruebas_evaluables') {
-                                    $datos['prueba_id'] = null;
+                                    foreach (['prueba_id', 'repesca_de_id'] as $columna) {
+                                        if (($datos[$columna] ?? null) !== null && $datos[$columna] !== '') {
+                                            $enlaces[$columna] = (int) $datos[$columna];
+                                        }
+                                        if (array_key_exists($columna, $datos)) {
+                                            $datos[$columna] = null;
+                                        }
+                                    }
                                 }
 
                                 $recreosAntiguos = $tabla === 'jornadas'
@@ -112,8 +121,8 @@ class ImportadorZipHorario
                                     $mapaIds[$tabla][$idOriginal] = $idNuevo;
                                 }
 
-                                if ($pruebaOriginal !== null && $pruebaOriginal !== '') {
-                                    $partesPendientes[$idNuevo] = (int) $pruebaOriginal;
+                                if ($enlaces) {
+                                    $enlacesPendientes[$idNuevo] = $enlaces;
                                 }
 
                                 if ($tabla === 'horarios') {
@@ -123,11 +132,14 @@ class ImportadorZipHorario
                             }
 
                             if ($tabla === 'pruebas_evaluables') {
-                                foreach ($partesPendientes as $parteId => $pruebaOriginal) {
-                                    if (! isset($mapaIds['pruebas_evaluables'][$pruebaOriginal])) {
-                                        throw new RuntimeException("No se pudo remapear pruebas_evaluables.id={$pruebaOriginal} (columna prueba_id).");
+                                foreach ($enlacesPendientes as $pruebaId => $enlaces) {
+                                    foreach ($enlaces as $columna => $pruebaOriginal) {
+                                        if (! isset($mapaIds['pruebas_evaluables'][$pruebaOriginal])) {
+                                            throw new RuntimeException("No se pudo remapear pruebas_evaluables.id={$pruebaOriginal} (columna {$columna}).");
+                                        }
+                                        $enlaces[$columna] = $mapaIds['pruebas_evaluables'][$pruebaOriginal];
                                     }
-                                    DB::table('pruebas_evaluables')->where('id', $parteId)->update(['prueba_id' => $mapaIds['pruebas_evaluables'][$pruebaOriginal]]);
+                                    DB::table('pruebas_evaluables')->where('id', $pruebaId)->update($enlaces);
                                 }
                             }
                         }
