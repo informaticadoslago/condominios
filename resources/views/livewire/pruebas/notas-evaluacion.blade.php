@@ -48,8 +48,10 @@
                         {{ __('la media se calcula con el peso que hay.') }}
                     </p>
                 @endif
+                <x-dosl.caja-rejilla id="caja-rejilla">
                 <table class="table-striped w-full table-auto text-sm text-left">
-                    <thead class="font-medium border-b">
+                    {{-- Fija arriba al bajar por la caja; con fondo, para que no se vean las filas por debajo. --}}
+                    <thead class="sticky top-0 z-10 font-medium border-b bg-gray-50 dark:bg-gray-800">
                         <tr>
                             <th class="py-3 px-6">{{ __('Alumno') }}</th>
                             <th class="py-3 px-6">{{ __('Grupo') }}</th>
@@ -126,6 +128,7 @@
                         </tr>
                     </tfoot>
                 </table>
+                </x-dosl.caja-rejilla>
             @endif
         </x-dosl.tabla>
     </x-slot>
