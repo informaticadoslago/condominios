@@ -18,8 +18,9 @@ use Livewire\Attributes\On;
 
 /**
  * Pruebas evaluables de una asignatura de un horario de profesor, filtradas por curso y
- * evaluación. De fábrica (al entrar y al borrar el filtro) son el curso y la evaluación
- * en los que cae hoy; si hoy no cae en ninguno, el filtro queda vacío.
+ * evaluación. De fábrica (la primera vez y al borrar el filtro) son el curso y la evaluación
+ * en los que cae hoy; si hoy no cae en ninguno, el filtro queda vacío. Lo que elige cada
+ * usuario se recuerda al volver a entrar.
  */
 class Lista extends ListaComponent
 {
@@ -111,15 +112,26 @@ class Lista extends ListaComponent
     }
 
     /**
-     * El curso y la evaluación no se recuerdan de una visita a otra: siempre se entra con
-     * los actuales. Lo demás (columnas, orden, estado…) sí se recupera.
+     * El curso y la evaluación elegidos se recuerdan, como lo demás. Pero la preferencia es
+     * la misma en todos los horarios: si el curso no es del horario abierto, o la evaluación
+     * no es de ese curso, se entra con los de hoy.
      */
     protected function cargarPreferencias(): void
     {
         parent::cargarPreferencias();
 
-        $this->filtros['curso_id']      = $this->porDefecto['filtros']['curso_id'];
-        $this->filtros['evaluacion_id'] = $this->porDefecto['filtros']['evaluacion_id'];
+        $cursoId      = $this->filtros['curso_id'] ?? '';
+        $evaluacionId = $this->filtros['evaluacion_id'] ?? '';
+
+        $cursoValido = blank($cursoId)
+            || Curso::where('horario_id', session('horario_actual_id'))->whereKey($cursoId)->exists();
+        $evaluacionValida = blank($evaluacionId)
+            || (! blank($cursoId) && Evaluacion::where('curso_id', $cursoId)->whereKey($evaluacionId)->exists());
+
+        if (! $cursoValido || ! $evaluacionValida) {
+            $this->filtros['curso_id']      = $this->porDefecto['filtros']['curso_id'];
+            $this->filtros['evaluacion_id'] = $this->porDefecto['filtros']['evaluacion_id'];
+        }
     }
 
     /** Al cambiar de curso, la evaluación elegida ya no vale: era del otro curso. */

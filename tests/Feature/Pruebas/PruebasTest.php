@@ -104,12 +104,6 @@ class PruebasTest extends TestCase
             ->call('borrarFiltro')
             ->assertSet('filtros.evaluacion_id', $this->primera->id);
 
-        // Lo elegido no se recuerda: se vuelve a entrar con lo de hoy.
-        Livewire::test(Lista::class, ['asignatura' => $this->mates])
-            ->set('filtros.evaluacion_id', $this->segunda->id);
-        Livewire::test(Lista::class, ['asignatura' => $this->mates])
-            ->assertSet('filtros.evaluacion_id', $this->primera->id);
-
         // Entre evaluaciones hay curso pero no evaluación; fuera de todo curso, nada.
         $this->travelTo('2026-12-28');
         Livewire::test(Lista::class, ['asignatura' => $this->mates])
@@ -120,6 +114,42 @@ class PruebasTest extends TestCase
         Livewire::test(Lista::class, ['asignatura' => $this->mates])
             ->assertSet('filtros.curso_id', '')
             ->assertSet('filtros.evaluacion_id', '');
+    }
+
+    public function test_la_lista_recuerda_el_curso_y_la_evaluacion_de_cada_usuario(): void
+    {
+        $profe = \App\Models\User::factory()->create();
+        $otro  = \App\Models\User::factory()->create();
+
+        $this->actingAs($profe);
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->set('filtros.evaluacion_id', $this->segunda->id);
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->assertSet('filtros.curso_id', $this->curso->id)
+            ->assertSet('filtros.evaluacion_id', $this->segunda->id)
+            // Borrar filtro vuelve a lo de hoy, y eso es lo que queda guardado.
+            ->call('borrarFiltro')
+            ->assertSet('filtros.evaluacion_id', $this->primera->id);
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->assertSet('filtros.evaluacion_id', $this->primera->id)
+            ->set('filtros.evaluacion_id', $this->segunda->id);
+
+        // Lo de un usuario no es de otro.
+        $this->actingAs($otro);
+        Livewire::test(Lista::class, ['asignatura' => $this->mates])
+            ->assertSet('filtros.evaluacion_id', $this->primera->id);
+
+        // En otro horario, el curso recordado no es suyo: se entra con lo de hoy de ese horario.
+        $this->actingAs($profe);
+        $otroHorario = Horario::create(['nombre' => 'Otro', 'tipo_horario_id' => TipoHorario::PROFESOR, 'duracion_sesion_minutos' => 50]);
+        $fisica      = Asignatura::create(['horario_id' => $otroHorario->id, 'nombre' => 'Física', 'estado_id' => Asignatura::ESTADO_ACTIVO]);
+        $suCurso     = Curso::create(['horario_id' => $otroHorario->id, 'nombre' => '2026/2027', 'fecha_inicio' => '2026-09-01', 'fecha_fin' => '2027-06-30', 'estado_id' => 1]);
+        $suPrimera   = Evaluacion::create(['curso_id' => $suCurso->id, 'nombre' => '1ª', 'fecha_inicio' => '2026-09-01', 'fecha_fin' => '2026-12-20', 'estado_id' => 1]);
+        session(['horario_actual_id' => $otroHorario->id]);
+
+        Livewire::test(Lista::class, ['asignatura' => $fisica])
+            ->assertSet('filtros.curso_id', $suCurso->id)
+            ->assertSet('filtros.evaluacion_id', $suPrimera->id);
     }
 
     public function test_la_suma_de_pesos_sale_en_rojo_solo_si_pasa_de_100(): void
