@@ -1441,27 +1441,29 @@ class PruebasTest extends TestCase
         $this->nota($rCuestiones, 4, $eva);
 
         $finales = $examen->notasFinales();
-        // La nota de la UD es la de siempre, con su retoque; la que cuenta es la de con repesca.
-        // Ana no se ha presentado: con repesca, la suya retocada.
-        $this->assertSame([5.0, true, 5.0], [$finales[$ana->id]['final'], $finales[$ana->id]['retocada'], $finales[$ana->id]['conRepesca']]);
-        // A Bea la repesca no le quita el retoque de la UD.
-        $this->assertSame([5.0, true, 6.5], [$finales[$bea->id]['final'], $finales[$bea->id]['retocada'], $finales[$bea->id]['conRepesca']]);
+        // La nota de la UD es la media de las partes; la final parte de la de con repesca y es
+        // la que cuenta. Ana no se ha presentado: su retoque sigue valiendo.
+        $this->assertSame([4.75, 4.75, 5.0, true], [$finales[$ana->id]['calculada'], $finales[$ana->id]['conRepesca'], $finales[$ana->id]['final'], $finales[$ana->id]['retocada']]);
+        // A Bea la repesca le cambia la media de la que partía su retoque: deja de valer.
+        $this->assertSame([4.75, 6.5, 6.5, false], [$finales[$bea->id]['calculada'], $finales[$bea->id]['conRepesca'], $finales[$bea->id]['final'], $finales[$bea->id]['retocada']]);
         $this->assertSame([$test->id => 7.0, $cuestiones->id => 2.5], $finales[$carlos->id]['partes']);
         $this->assertSame([$test->id => 5.0, $cuestiones->id => 6.0], $finales[$carlos->id]['repesca']);
         $this->assertSame([$test->id => 7.0, $cuestiones->id => 6.0], $finales[$carlos->id]['quedan']);
-        $this->assertSame([4.75, 6.5], [$finales[$carlos->id]['final'], $finales[$carlos->id]['conRepesca']]);
+        $this->assertSame([4.75, 6.5, 6.5], [$finales[$carlos->id]['calculada'], $finales[$carlos->id]['conRepesca'], $finales[$carlos->id]['final']]);
         $this->assertSame((float) Prueba::NP, $finales[$dani->id]['quedan'][$test->id]);
         $this->assertSame(3.0, $finales[$dani->id]['conRepesca']);
         $this->assertSame(4.0, $finales[$eva->id]['conRepesca']);
 
-        // En la evaluación, la UD sale con su nota, las partes de la repesca con lo que sacó cada
-        // uno en ella, y detrás «Examen con repesca», que es con la que cuenta la UD.
+        // En la evaluación, la UD sale con la media de sus partes, las partes de la repesca con lo
+        // que sacó cada uno en ella, y detrás «Examen con repesca», con la nota final, que es con
+        // la que cuenta la UD.
         $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
         $conRepesca = "con-repesca-{$examen->id}";
         $this->assertSame([$test->id, $cuestiones->id, $examen->id, $rTest->id, $rCuestiones->id, $conRepesca], $cuadro->columnas->pluck('id')->all());
         $this->assertSame('Examen con repesca', $cuadro->columnas->last()->nombre);
         $this->assertSame([5.0, 6.5, 6.5, 3.0, 4.0], array_map(fn ($a) => $cuadro->finales[$a->id]['final'], [$ana, $bea, $carlos, $dani, $eva]));
         $this->assertSame([7.0, 4.75, 5.0, 6.5, null], [$cuadro->notas[$carlos->id][$test->id], $cuadro->notas[$carlos->id][$examen->id], $cuadro->notas[$carlos->id][$rTest->id], $cuadro->notas[$carlos->id][$conRepesca], $cuadro->notas[$bea->id][$rTest->id]]);
+        $this->assertSame([4.75, 5.0], [$cuadro->notas[$ana->id][$examen->id], $cuadro->notas[$ana->id][$conRepesca]]);
         $this->assertSame(route('asignaturas.pruebas.partes', [$this->mates->id, $examen->id]), $cuadro->enlace($cuadro->columnas->last()));
         $this->assertSame(40.0, $cuadro->sumaPesos);
         $pdf = app(\App\Http\Controllers\PruebasNotasPdfController::class)(
@@ -1470,10 +1472,65 @@ class PruebasTest extends TestCase
         );
         $this->assertSame('application/pdf', $pdf->headers->get('Content-Type'));
 
-        // La pantalla de la UD lleva, detrás de la nota final, las partes de la repesca y la nota con repesca.
-        Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $examen])
-            ->assertSeeInOrder(['Test', 'Cuestiones', 'Nota final', 'Repesca Test', 'Repesca Cuestiones', 'Examen con repesca'])
-            ->assertSeeHtml('id="con-repesca-'.$carlos->id.'">6,5</td>');
+        // La pantalla de la UD lleva, detrás de las partes, la nota de la UD, las partes de la
+        // repesca, la nota con repesca y, al final, la nota final, que es la que se retoca.
+        $pantalla = Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $examen])
+            ->assertSeeInOrder(['Test', 'Cuestiones', 'Nota Examen', 'Repesca Test', 'Repesca Cuestiones', 'Examen con repesca', 'Nota final'])
+            ->assertSeeHtml('id="nota-ud-'.$ana->id.'" style="">4,75</td>')
+            ->assertSeeHtml('id="con-repesca-'.$carlos->id.'" style="">6,5</td>')
+            ->assertSet("finales.{$ana->id}", '5')
+            ->assertSet("finales.{$carlos->id}", '6,5');
+
+        // A Carlos se le sube a mano la final a 7: cuenta en la evaluación; la UD sigue con su media.
+        $pantalla->set("finales.{$carlos->id}", '7')->assertHasNoErrors();
+        $this->assertSame([6.5, 7.0, true], [$examen->notasFinales()[$carlos->id]['conRepesca'], $examen->notasFinales()[$carlos->id]['final'], $examen->notasFinales()[$carlos->id]['retocada']]);
+        $cuadro = new CuadroEvaluacion($this->mates, $this->primera);
+        $this->assertSame([4.75, 7.0, 7.0], [$cuadro->notas[$carlos->id][$examen->id], $cuadro->notas[$carlos->id][$conRepesca], $cuadro->finales[$carlos->id]['final']]);
+
+        // Si cambia su nota en la repesca, la media de la que partía el retoque ya no es la misma.
+        $this->nota($rCuestiones, 8, $carlos);
+        $this->assertSame([7.5, 7.5, false], [$examen->notasFinales()[$carlos->id]['conRepesca'], $examen->notasFinales()[$carlos->id]['final'], $examen->notasFinales()[$carlos->id]['retocada']]);
+    }
+
+    public function test_las_columnas_fijas_se_recuerdan_por_usuario_y_pantalla(): void
+    {
+        $profe = \App\Models\User::factory()->create();
+        $this->actingAs($profe);
+        $this->prueba('Tema 1', $this->primera, '2026-10-10')->assertHasNoErrors();
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id)
+            ->set('nombre', 'Examen')->set('peso', '40')->set('con_partes', true)
+            ->call('guardar')->assertHasNoErrors();
+        $examen = Prueba::where('nombre', 'Examen')->firstOrFail();
+        Livewire::test(Formulario::class, ['asignaturaId' => $this->mates->id])
+            ->call('crear', $this->primera->id, $examen->id)
+            ->set('nombre', 'Test')->set('fecha', '2026-10-20')->set('puntuacion_maxima', '10')->set('peso', '100')
+            ->call('guardar')->assertHasNoErrors();
+        $evaluacion = fn () => Livewire::test(NotasEvaluacion::class, ['asignatura' => $this->mates, 'evaluacion' => $this->primera]);
+        $partes = fn () => Livewire::test(NotasPartes::class, ['asignatura' => $this->mates, 'prueba' => $examen]);
+
+        // De entrada, solo el alumno, con su chincheta oscura; la del grupo, clara.
+        $evaluacion()->assertSet('fijas', 1)
+            ->assertSeeHtml('style="position: sticky; left: var(--izq-0, 0px); z-index: 1; background-color: inherit; box-shadow')
+            ->assertDontSeeHtml('--izq-1,')
+            ->assertSeeHtml('title="Soltar esta columna y las de su derecha"')
+            ->assertSeeHtml('title="Fijar esta columna y las de su izquierda"')
+            // La chincheta de la tercera columna la fija con el alumno y el grupo, y se guarda.
+            ->call('fijar', 2)->assertSet('fijas', 3)->assertSeeHtml('left: var(--izq-2, 0px)');
+        $evaluacion()->assertSet('fijas', 3)
+            // En una fija, la suelta con las de su derecha.
+            ->call('fijar', 1)->assertSet('fijas', 1);
+        // La del alumno lo suelta: ninguna fija.
+        $evaluacion()->assertSet('fijas', 1)->call('fijar', 0)->assertSet('fijas', 0)->assertDontSeeHtml('position: sticky');
+        $evaluacion()->assertSet('fijas', 0);
+
+        // La pantalla de la UD lleva las suyas.
+        $partes()->assertSet('fijas', 1)->call('fijar', 3)->assertSet('fijas', 4);
+        $this->assertSame([0, 4], [$evaluacion()->get('fijas'), $partes()->get('fijas')]);
+
+        // Y cada usuario, las suyas.
+        $this->actingAs(\App\Models\User::factory()->create());
+        $this->assertSame([1, 1], [$evaluacion()->get('fijas'), $partes()->get('fijas')]);
     }
 
     public function test_la_ud_sin_partes_se_queda_con_la_mas_alta(): void

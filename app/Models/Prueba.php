@@ -14,10 +14,10 @@ use Illuminate\Database\Eloquent\Model;
  * nota es la media de las partes. Solo hay un nivel: una parte no tiene partes.
  *
  * Una repesca (repesca_de_id) es un examen igual que una prueba suelta (la UD), sin peso
- * propio. La UD conserva su nota (la de todos, con su retoque) y además tiene la nota con
- * la repesca, que es la que cuenta en la evaluación (ver conRepesca, notasConRepesca y
- * notasFinales). En la repesca de una prueba con partes, cada parte repesca la parte de la
- * UD de la que es copia.
+ * propio. La UD conserva su nota y además tiene la nota con la repesca, que es la que
+ * cuenta en la evaluación (ver conRepesca, notasConRepesca y notasFinales). En la repesca
+ * de una prueba con partes, cada parte repesca la parte de la UD de la que es copia, y lo
+ * que se retoca a mano es la nota con la repesca (la nota final), no la de la UD.
  */
 class Prueba extends Model
 {
@@ -202,19 +202,20 @@ class Prueba extends Model
      *   'repesca'   => [id de la parte => nota sobre 10 en su repesca o null]
      *   'quedan'    => [id de la parte => la que queda con la repesca, ver conRepesca]
      *   'calculada' => la media de las partes (ver mediaDePartes), sin la repesca
-     *   'final'     => la retocada a mano si la hay y sigue valiendo; si no, la calculada
+     *   'conRepesca'=> con nota en la repesca, la media de las que quedan; si no (o sin
+     *                  repesca), la calculada
+     *   'final'     => la que cuenta en la evaluación: la retocada a mano si la hay y sigue
+     *                  valiendo; si no, la de con repesca
      *   'retocada'  => si 'final' es un retoque
-     *   'conRepesca'=> la que cuenta en la evaluación: con nota en la repesca, la media de las
-     *                  que quedan; si no (o sin repesca), la final
      * Solo salen los alumnos con nota en alguna parte activa o en su repesca; con alguna
      * parte de Entregado / No entregado, todos los activos.
      *
-     * El retoque se guarda en prueba_evaluable_notas con la media de la que partía (columna nota) y
-     * la nota puesta a mano (nota_sobre_10): si la media ya no es aquella —ha cambiado la
-     * nota de una parte, un peso, el mínimo…—, el retoque deja de valer, igual que la nota
-     * sobre 10 de una prueba suelta se recalcula al tocar su nota.
+     * El retoque se guarda en prueba_evaluable_notas con la media de la que partía (columna nota,
+     * la de con repesca) y la nota puesta a mano (nota_sobre_10): si la media ya no es aquella
+     * —ha cambiado la nota de una parte o de su repesca, un peso, el mínimo…—, el retoque deja
+     * de valer, igual que la nota sobre 10 de una prueba suelta se recalcula al tocar su nota.
      *
-     * @return array<int, array{partes: array<int, ?float>, repesca: array<int, ?float>, quedan: array<int, ?float>, calculada: ?float, final: ?float, retocada: bool, conRepesca: ?float}>
+     * @return array<int, array{partes: array<int, ?float>, repesca: array<int, ?float>, quedan: array<int, ?float>, calculada: ?float, conRepesca: ?float, final: ?float, retocada: bool}>
      */
     public function notasFinales(): array
     {
@@ -253,19 +254,19 @@ class Prueba extends Model
             $repesca = $partes->mapWithKeys(fn (self $parte) => [$parte->id => $deRepesca[$apunteId][$parte->id] ?? null])->all();
             $quedan = $partes->mapWithKeys(fn (self $parte) => [$parte->id => self::conRepesca($notas[$parte->id], $repesca[$parte->id])])->all();
             $calculada = $this->mediaDePartes($partes, $notas);
-            $retoque = $retoques->get($apunteId);
-            $vale = $retoque && $calculada !== null && abs((float) $retoque->nota - $calculada) < 0.005;
-            $final = $vale ? $retoque->nota_sobre_10 : $calculada;
             $repescado = collect($repesca)->contains(fn ($nota) => $nota !== null);
+            $conRepesca = $repescado ? $this->mediaDePartes($partes, $quedan) : $calculada;
+            $retoque = $retoques->get($apunteId);
+            $vale = $retoque && $conRepesca !== null && abs((float) $retoque->nota - $conRepesca) < 0.005;
 
             $finales[$apunteId] = [
                 'partes'     => $notas,
                 'repesca'    => $repesca,
                 'quedan'     => $quedan,
                 'calculada'  => $calculada,
-                'final'      => $final,
+                'conRepesca' => $conRepesca,
+                'final'      => $vale ? $retoque->nota_sobre_10 : $conRepesca,
                 'retocada'   => $vale,
-                'conRepesca' => $repescado ? $this->mediaDePartes($partes, $quedan) : $final,
             ];
         }
 

@@ -28,8 +28,9 @@ use Illuminate\Support\Str;
  * Una repesca sale con lo que cada alumno sacó en ella (la de una prueba con partes, con
  * sus partes) y detrás, la columna «UD con repesca»: la nota de la UD con la repesca (ver
  * Prueba::notasConRepesca y Prueba::notasFinales). La columna de la UD sigue con su nota
- * de siempre, pero en la nota de la evaluación la UD cuenta, con su peso, con la de la
- * repesca. La repesca no cuenta por su cuenta.
+ * de siempre (en la UD con partes, la media de las partes, porque lo retocado a mano es la
+ * nota con repesca), pero en la nota de la evaluación la UD cuenta, con su peso, con la de
+ * la repesca. La repesca no cuenta por su cuenta.
  */
 class CuadroEvaluacion
 {
@@ -100,13 +101,16 @@ class CuadroEvaluacion
             $porApunte[$nota->asignatura_alumno_id][$nota->prueba_id] = $nota->nota_sobre_10;
         }
         foreach ($this->pruebas->where('con_partes', true)->reject(fn (Prueba $prueba) => $prueba->esRepesca()) as $prueba) {
+            // Con repesca, la UD lleva la media de sus partes y «UD con repesca», la nota final.
             $clave = $this->claveConRepesca($prueba);
+            $conRepesca = isset($this->conRepesca[$clave]);
             foreach ($prueba->notasFinales() as $apunteId => $notas) {
-                if ($notas['final'] !== null) {
-                    $porApunte[$apunteId][$prueba->id] = $notas['final'];
+                $deLaUd = $conRepesca ? $notas['calculada'] : $notas['final'];
+                if ($deLaUd !== null) {
+                    $porApunte[$apunteId][$prueba->id] = $deLaUd;
                 }
-                if (isset($this->conRepesca[$clave]) && $notas['conRepesca'] !== null) {
-                    $porApunte[$apunteId][$clave] = $notas['conRepesca'];
+                if ($conRepesca && $notas['final'] !== null) {
+                    $porApunte[$apunteId][$clave] = $notas['final'];
                 }
             }
         }

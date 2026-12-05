@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Pruebas;
 
+use App\Livewire\Traits\ConColumnasFijas;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
 use App\Models\Prueba;
@@ -16,13 +17,16 @@ use Livewire\Component;
  * la media de las partes (ver Prueba::mediaDePartes) y se puede retocar a mano o con las
  * flechas, al entero de arriba o de abajo. El retoque vale mientras la media no cambie.
  *
- * Si la prueba tiene repesca, detrás de la nota final (la de todos, sin la repesca) salen
- * las partes de la repesca y la nota con repesca, que es la que cuenta en la evaluación (ver
- * Prueba::notasFinales). La repesca con partes no tiene esta pantalla: lo suyo se ve aquí,
- * en la de su UD.
+ * Si la prueba tiene repesca, detrás de las partes van la media de la UD (sin la repesca, solo
+ * para ver), las partes de la repesca, la nota con repesca (también solo para ver) y al final
+ * la nota final, que parte de la de con repesca, es la que se retoca y la que cuenta en la
+ * evaluación (ver Prueba::notasFinales). La repesca con partes no tiene esta pantalla: lo
+ * suyo se ve aquí, en la de su UD.
  */
 class NotasPartes extends Component
 {
+    use ConColumnasFijas;
+
     #[Locked]
     public int $pruebaId;
 
@@ -82,13 +86,13 @@ class NotasPartes extends Component
     }
 
     /**
-     * Deja $nota como nota final del alumno; null (o la misma que la media) quita el
-     * retoque. Sin nota en ninguna parte no hay media que retocar.
+     * Deja $nota como nota final del alumno; null (o la misma que la media con repesca) quita
+     * el retoque. Sin nota en ninguna parte (ni en la repesca) no hay media que retocar.
      */
     private function retocar($apunteId, ?float $nota): void
     {
         $prueba = $this->prueba();
-        $calculada = $prueba->notasFinales()[$apunteId]['calculada'] ?? null;
+        $calculada = $prueba->notasFinales()[$apunteId]['conRepesca'] ?? null;
         $retoque = ['prueba_id' => $prueba->id, 'asignatura_alumno_id' => (int) $apunteId];
 
         if ($calculada === null || $nota === null || abs($nota - $calculada) < 0.005) {

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Pruebas;
 
+use App\Livewire\Traits\ConColumnasFijas;
 use App\Models\Asignatura;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionNota;
@@ -19,6 +20,8 @@ use Livewire\Component;
  */
 class NotasEvaluacion extends Component
 {
+    use ConColumnasFijas;
+
     #[Locked]
     public int $asignaturaId;
 
