@@ -44,6 +44,12 @@ class AsignaturaAlumno extends Model
         return $this->hasMany(PruebaNota::class);
     }
 
+    /** Lo suyo en cada prueba aparte de la nota: comentario y número de Moodle (ver PruebaAlumno). */
+    public function pruebaAlumnos()
+    {
+        return $this->hasMany(PruebaAlumno::class);
+    }
+
     /** Sus notas de evaluación retocadas a mano (ver CuadroEvaluacion). */
     public function notasEvaluacion()
     {

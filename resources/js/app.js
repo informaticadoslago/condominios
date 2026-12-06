@@ -8,6 +8,7 @@ import './mysweetalert2';
 import './tab-style';
 import './notificaciones-push';
 import './visor-pdf';
+import './editor-comentarios';
 
 // El menú lateral de "Comunidades accesibles" no es reactivo (es PHP suelto en
 // el layout, no un componente Livewire): recargamos la página al crear,

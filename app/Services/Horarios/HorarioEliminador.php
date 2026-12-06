@@ -14,6 +14,8 @@ use App\Models\Horario;
 use App\Models\HorarioSesion;
 use App\Models\Modulo;
 use App\Models\Prueba;
+use App\Models\PruebaAlumno;
+use App\Models\PruebaHojaMoodle;
 use App\Models\PruebaNota;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
@@ -48,6 +50,8 @@ class HorarioEliminador
             // las asignaturas y las evaluaciones a los que apuntan (todas sus FK son RESTRICT).
             $pruebas = Prueba::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'));
             PruebaNota::whereIn('prueba_id', (clone $pruebas)->select('id'))->delete();
+            PruebaAlumno::whereIn('prueba_id', (clone $pruebas)->select('id'))->delete();
+            PruebaHojaMoodle::whereIn('prueba_id', (clone $pruebas)->select('id'))->delete();
             // Las repescas apuntan a lo que repescan: se sueltan antes de borrar nada.
             (clone $pruebas)->whereNotNull('repesca_de_id')->update(['repesca_de_id' => null]);
             // Primero las partes: cada una apunta a la prueba que la lleva dentro.

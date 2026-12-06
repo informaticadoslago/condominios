@@ -14,6 +14,8 @@ use App\Models\Jornada;
 use App\Models\JornadaRecreo;
 use App\Models\Modulo;
 use App\Models\Prueba;
+use App\Models\PruebaAlumno;
+use App\Models\PruebaHojaMoodle;
 use App\Models\PruebaNota;
 use App\Services\Exportacion\ExportadorZip;
 use Illuminate\Support\Collection;
@@ -23,7 +25,8 @@ use Illuminate\Support\Str;
  * El equivalente, para Horarios, de ContabilidadExportador: se lleva un horario entero
  * (jornadas y sus recreos, módulos, asignaturas, las sesiones que las asignan a cada día/hueco,
  * los alumnos con sus apuntes en cada asignatura, los cursos con sus evaluaciones, las pruebas
- * evaluables con sus notas y las notas de evaluación retocadas a mano) a un .zip en el disco
+ * evaluables con sus notas, los comentarios y números de Moodle de cada alumno en ellas, la
+ * hoja de Moodle importada en cada una, y las notas de evaluación retocadas a mano) a un .zip en el disco
  * 'coms'. Horario no tiene FK a Comunidad ni a la contabilidad, así que no hay
  * ningún enlace con otro módulo que resolver.
  *
@@ -79,6 +82,12 @@ class HorarioExportador extends ExportadorZip
             'prueba_evaluable_notas' => PruebaNota::whereIn('prueba_id', Prueba::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))
                 ->orderBy('id')
                 ->get(),
+            'prueba_evaluable_alumnos' => PruebaAlumno::whereIn('prueba_id', Prueba::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))
+                ->orderBy('id')
+                ->get(),
+            'prueba_evaluable_hojas_moodle' => PruebaHojaMoodle::whereIn('prueba_id', Prueba::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))
+                ->orderBy('id')
+                ->get(),
             'evaluacion_notas' => EvaluacionNota::whereIn('asignatura_alumno_id', AsignaturaAlumno::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))
                 ->orderBy('id')
                 ->get(),
@@ -125,7 +134,9 @@ class HorarioExportador extends ExportadorZip
             `pruebas_evaluables` en `prueba_id`, la prueba de la que es parte, y en `repesca_de_id`,
             la prueba o parte que repesca; las dos pueden venir después en el fichero)
         12. `prueba_evaluable_notas` (referencia `pruebas_evaluables` y `asignatura_alumnos`)
-        13. `evaluacion_notas` (referencia `evaluaciones` y `asignatura_alumnos`)
+        13. `prueba_evaluable_alumnos` (referencia `pruebas_evaluables` y `asignatura_alumnos`)
+        14. `prueba_evaluable_hojas_moodle` (referencia `pruebas_evaluables`)
+        15. `evaluacion_notas` (referencia `evaluaciones` y `asignatura_alumnos`)
 
         ## NO incluido en la exportación
 

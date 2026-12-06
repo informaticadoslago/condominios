@@ -41,6 +41,7 @@
                             <th class="py-3 px-6">{{ __('Alumno') }}</th>
                             <th class="py-3 px-6">{{ __('Grupo') }}</th>
                             <th class="py-3 px-6">{{ __('Calificación') }}</th>
+                            <th class="py-3 px-2 text-center">{{ __('Comentario') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y">
@@ -71,18 +72,55 @@
                                         </x-select>
                                     @endif
                                 </td>
+                                <td class="px-2 py-2 text-center">
+                                    {{-- Fuera del orden de tabulación: tabulando se va de nota en nota. --}}
+                                    <button type="button" tabindex="-1" id="btn-comentario-{{ $apunte->id }}"
+                                        wire:click="abrirComentario({{ $apunte->id }})"
+                                        @class(['px-2', 'text-green-600 hover:text-green-800' => isset($comentados[$apunte->id]), 'text-gray-400 hover:text-gray-700' => ! isset($comentados[$apunte->id])])
+                                        title="{{ isset($comentados[$apunte->id]) ? __('Ver o cambiar el comentario') : __('Escribir un comentario') }}">
+                                        <i @class(['fa-comment', 'fa-solid' => isset($comentados[$apunte->id]), 'fa-regular' => ! isset($comentados[$apunte->id])])></i>
+                                    </button>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             @elseif (count($apuntes))
-                {{-- La revisión de lo importado es una tabla de cuatro columnas: con el móvil en
-                     vertical no cabe, así que ahí no se ofrece. --}}
+                {{-- La revisión de lo importado y la de Moodle son tablas de varias columnas: con
+                     el móvil en vertical no caben, así que ahí no se ofrecen. --}}
                 <x-slot name="botonera">
                     <x-secondary-button type="button" class="max-md:portrait:hidden" id="btn-importar-notas"
                         wire:click="$dispatch('abrir-importar-notas')" title="{{ __('Importar notas de un CSV') }}">
                         <i class="fa-solid fa-file-import mr-1"></i>{{ __('Importar') }}
                     </x-secondary-button>
+                    {{-- Importar la hoja de calificaciones de Moodle, o exportarla rellena: solo si
+                         ya se ha importado una. --}}
+                    <span class="max-md:portrait:hidden">
+                        <x-dropdown align="right" width="48">
+                            <x-slot name="trigger">
+                                <x-secondary-button type="button" id="btn-moodle" title="{{ __('Importar de Moodle o exportar a Moodle las notas y comentarios') }}">
+                                    <i class="fa-solid fa-graduation-cap mr-1"></i>{{ __('Moodle') }}<i class="fa-solid fa-caret-down ml-2"></i>
+                                </x-secondary-button>
+                            </x-slot>
+                            <x-slot name="content">
+                                <x-dropdown-link href="#" id="opcion-moodle-importar"
+                                    wire:click="$dispatch('abrir-moodle', { modo: 'importar' })">
+                                    <i class="fa-solid fa-file-import mr-1"></i>{{ __('Importar') }}
+                                </x-dropdown-link>
+                                @if ($hojaMoodle)
+                                    <x-dropdown-link href="#" id="opcion-moodle-exportar"
+                                        wire:click="$dispatch('abrir-moodle', { modo: 'exportar' })">
+                                        <i class="fa-solid fa-file-export mr-1"></i>{{ __('Exportar') }}
+                                    </x-dropdown-link>
+                                @else
+                                    <span id="opcion-moodle-exportar" class="block w-full px-4 py-2 text-start text-sm leading-5 text-gray-400 cursor-not-allowed"
+                                        title="{{ __('Primero importa la hoja de calificaciones de Moodle') }}">
+                                        <i class="fa-solid fa-file-export mr-1"></i>{{ __('Exportar') }}
+                                    </span>
+                                @endif
+                            </x-slot>
+                        </x-dropdown>
+                    </span>
                 </x-slot>
 
                 {{-- saltarNota10: con la casilla marcada, el tabulador no para en la nota sobre 10 y va
@@ -106,6 +144,7 @@
                             <th class="py-3 px-6">{{ __('Grupo') }}</th>
                             <th class="py-3 px-6">{{ __('Nota sobre') }} {{ \App\Models\Prueba::numero($prueba->puntuacion_maxima) }}</th>
                             <th class="py-3 px-6">{{ __('Nota sobre 10') }}</th>
+                            <th class="py-3 px-2 text-center">{{ __('Comentario') }}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y">
@@ -160,6 +199,15 @@
                                     </div>
                                     <x-input-error for="notas.{{ $apunte->id }}.nota10" class="mt-1" />
                                 </td>
+                                <td class="px-2 py-2 text-center">
+                                    {{-- Fuera del orden de tabulación: tabulando se va de nota en nota. --}}
+                                    <button type="button" tabindex="-1" id="btn-comentario-{{ $apunte->id }}"
+                                        wire:click="abrirComentario({{ $apunte->id }})"
+                                        @class(['px-2', 'text-green-600 hover:text-green-800' => isset($comentados[$apunte->id]), 'text-gray-400 hover:text-gray-700' => ! isset($comentados[$apunte->id])])
+                                        title="{{ isset($comentados[$apunte->id]) ? __('Ver o cambiar el comentario') : __('Escribir un comentario') }}">
+                                        <i @class(['fa-comment', 'fa-solid' => isset($comentados[$apunte->id]), 'fa-regular' => ! isset($comentados[$apunte->id])])></i>
+                                    </button>
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -172,7 +220,37 @@
 
         @if ($prueba->esNumerica())
             @livewire('pruebas.importar-notas', ['pruebaId' => $prueba->id])
+            @livewire('pruebas.moodle', ['pruebaId' => $prueba->id])
         @endif
+
+        {{-- Comentario de un alumno, con formato. El editor se crea de nuevo para cada alumno
+             (wire:key) con el HTML que ya tenga, y Livewire no lo toca mientras se escribe
+             (wire:ignore); lo escrito se manda al guardar. --}}
+        <x-dosl.dialog-modal wire:model.live="dialogoComentario" class="backdrop-blur" maxWidth="4xl">
+            <x-slot name="title">
+                {{ __('Comentario') }}
+            </x-slot>
+            <x-slot name="subtitulo">
+                {{ $alumnoComentario?->nombreCompleto }}
+            </x-slot>
+
+            <x-slot name="content">
+                @if ($dialogoComentario)
+                    <div wire:key="comentario-{{ $comentarioApunteId }}" wire:ignore x-data>
+                        <input type="hidden" id="comentario-{{ $comentarioApunteId }}" value="{{ $comentario }}" />
+                        <trix-editor input="comentario-{{ $comentarioApunteId }}" id="editor-comentario" autofocus
+                            class="trix-content min-h-48 bg-white text-gray-900 rounded-md"
+                            x-on:trix-change="$wire.$set('comentario', $event.target.value, false)"></trix-editor>
+                    </div>
+                @endif
+            </x-slot>
+
+            <x-slot name="footer">
+                <x-dosl.boton-cerrar accion="cerrarComentario" />
+                <button type="button" class="btn btn-guardar px-2" wire:click="guardarComentario" id="btn-guardar-comentario"
+                    title="{{ __('Guardar') }}">{{ __('Guardar') }}</button>
+            </x-slot>
+        </x-dosl.dialog-modal>
 
         @if ($prueba->es_test)
             {{-- Bien y mal de un alumno: la nota va saliendo mientras se escribe. Intro, como en

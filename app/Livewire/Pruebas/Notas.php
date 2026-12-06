@@ -5,6 +5,8 @@ namespace App\Livewire\Pruebas;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
 use App\Models\Prueba;
+use App\Models\PruebaAlumno;
+use App\Models\PruebaHojaMoodle;
 use App\Models\PruebaNota;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -23,6 +25,9 @@ use Livewire\Component;
  * En una prueba tipo test, un botón junto a la nota abre un diálogo para escribir las bien
  * y las mal del alumno, y de ellas salen las dos notas (ver Prueba::notaTest). Escribir la
  * nota a mano, importarla o poner NP borra las bien y las mal: la nota ya no sale de ellas.
+ *
+ * Cada alumno tiene además un comentario, que se escribe con formato en un diálogo (ver
+ * PruebaAlumno) y va y viene de Moodle con la nota (ver Moodle).
  */
 class Notas extends Component
 {
@@ -48,6 +53,14 @@ class Notas extends Component
 
     public string $aciertos = '';
     public string $fallos = '';
+
+    /** El diálogo del comentario, de qué alumno (id de su apunte) es y el HTML que lleva el editor. */
+    public bool $dialogoComentario = false;
+
+    #[Locked]
+    public ?int $comentarioApunteId = null;
+
+    public string $comentario = '';
 
     public function mount(Asignatura $asignatura, Prueba $prueba)
     {
@@ -278,6 +291,36 @@ class Notas extends Component
         $this->dialogoTest = false;
     }
 
+    /** El botón del comentario de un alumno: el diálogo, con el que ya tenga. */
+    public function abrirComentario($apunteId)
+    {
+        $prueba = $this->prueba();
+        if (! $this->apunteValido($prueba, $apunteId)) {
+            return;
+        }
+
+        $this->comentarioApunteId = (int) $apunteId;
+        $this->comentario = (string) PruebaAlumno::where('prueba_id', $prueba->id)->where('asignatura_alumno_id', $apunteId)->value('comentario');
+        $this->dialogoComentario = true;
+    }
+
+    /** Se guarda tal cual lo deja el editor; vacío, el alumno se queda sin comentario. */
+    public function guardarComentario()
+    {
+        $prueba = $this->prueba();
+        if (! $this->comentarioApunteId || ! $this->apunteValido($prueba, $this->comentarioApunteId)) {
+            return;
+        }
+
+        PruebaAlumno::guardarComentario($prueba->id, $this->comentarioApunteId, $this->comentario);
+        $this->dialogoComentario = false;
+    }
+
+    public function cerrarComentario()
+    {
+        $this->dialogoComentario = false;
+    }
+
     private function guardar(Prueba $prueba, int $apunteId, ?PruebaNota $nota, ?array $datos): void
     {
         if ($datos === null) {
@@ -304,6 +347,11 @@ class Notas extends Component
         return view('livewire.pruebas.notas', [
             'prueba'      => $prueba,
             'apuntes'     => $apuntes,
+            // [id del apunte => true] de los que tienen comentario: su botón sale en verde.
+            'comentados'  => PruebaAlumno::where('prueba_id', $prueba->id)->whereNotNull('comentario')->pluck('asignatura_alumno_id')->flip()->all(),
+            // Con una hoja de Moodle importada se puede exportar (ver Moodle).
+            'hojaMoodle'  => PruebaHojaMoodle::where('prueba_id', $prueba->id)->exists(),
+            'alumnoComentario' => $this->dialogoComentario ? $apuntes->firstWhere('id', $this->comentarioApunteId)?->alumno : null,
             'alumnoTest'  => $this->dialogoTest ? $apuntes->firstWhere('id', $this->testApunteId)?->alumno : null,
             'enBlanco'    => $respuestas ? $prueba->puntuacion_maxima - array_sum($respuestas) : null,
             'notaTest'    => $respuestas ? $prueba->notaTest(...$respuestas) : null,

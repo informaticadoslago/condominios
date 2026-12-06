@@ -12,3 +12,25 @@
 .sin-selector-hora::-webkit-calendar-picker-indicator {
   display: none;
 }
+
+/* Editor de comentarios: sin adjuntar ficheros, con las viñetas y los números de las
+   listas, y la barra legible en modo oscuro. */
+trix-toolbar [data-trix-button-group="file-tools"] {
+  display: none;
+}
+
+.trix-content ul {
+  list-style: disc;
+}
+
+.trix-content ol {
+  list-style: decimal;
+}
+
+.trix-content a {
+  text-decoration: underline;
+}
+
+.dark trix-toolbar .trix-button-group {
+  background-color: rgb(229 231 235);
+}
