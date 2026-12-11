@@ -10,6 +10,7 @@ use App\Http\Controllers\DocumentoDescargaController;
 use App\Http\Controllers\DocumentoVistaController;
 use App\Http\Controllers\EventosIcsController;
 use App\Http\Controllers\EventosPdfController;
+use App\Http\Controllers\FichasPropietariosPdfController;
 use App\Http\Controllers\HorarioContextoController;
 use App\Http\Controllers\HorarioRejillaPdfController;
 use App\Http\Controllers\MandatoSepaPlantillaController;
@@ -227,6 +228,8 @@ Route::middleware([
         Route::get('/movimientos-bancarios', MovimientosBancariosLista::class)->name('movimientos-bancarios.index');
         Route::get('/inmuebles', InmueblesLista::class)->name('inmuebles.index');
         Route::get('/inmuebles/nuevo', InmueblesFormulario::class)->name('inmuebles.crear');
+        // Media hoja por inmueble con sus propietarios: los marcados en la lista o, sin ninguno, todos.
+        Route::get('/inmuebles/fichas-propietarios', FichasPropietariosPdfController::class)->name('inmuebles.fichas-propietarios');
         Route::get('/inmuebles/{inmueble}/editar', InmueblesFormulario::class)->name('inmuebles.editar');
         Route::get('/grupos-de-reparto', GruposDeRepartoLista::class)->name('grupos-de-reparto.index');
         Route::get('/presupuestos', PresupuestosLista::class)->name('presupuestos.index');

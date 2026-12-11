@@ -90,6 +90,15 @@
                                     ({{ count($seleccionados) }})
                                 @endif
                             </x-dropdown-link>
+                            {{-- Media hoja por inmueble marcado con sus propietarios; sin
+                                 ninguno, todos los de la comunidad. --}}
+                            <x-dropdown-link target="_blank" id="btn-fichas-propietarios"
+                                href="{{ route('inmuebles.fichas-propietarios', array_filter(['inmuebles' => implode(',', $seleccionados)])) }}">
+                                <i class="fa-solid fa-address-card mr-1"></i>{{ __('Fichas de propietarios') }}
+                                @if (count($seleccionados))
+                                    ({{ count($seleccionados) }})
+                                @endif
+                            </x-dropdown-link>
                         </x-slot>
                     </x-dropdown>
                 </span>
