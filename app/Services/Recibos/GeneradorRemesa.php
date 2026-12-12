@@ -25,15 +25,28 @@ use Illuminate\Support\Facades\DB;
  *
  * El importe de cada línea es el SALDO, no el importe del recibo: si ya se cobró algo a
  * cuenta por otra vía, al banco solo se le pide lo que falta.
+ *
+ * Se pueden juntar los recibos de cada propietario en un solo cargo: siguen teniendo una
+ * línea cada uno, pero comparten número de cargo y van al banco como un único adeudo por
+ * la suma (ver cargos()).
  */
 final class GeneradorRemesa
 {
     /**
      * @param  int[]|null  $reciboIds  si viene, solo entran estos (la pantalla deja quitar
      *                                 alguno antes de generar); si no, todos los del vencimiento
+     * @param  bool  $juntar  un solo cargo por propietario y cuenta, en vez de uno por recibo
+     * @param  string[]  $separados  claves (ver claveCargo) de los que, aun juntando, van
+     *                               cada recibo en su cargo
      */
-    public function generar(Comunidad $comunidad, string $fechaVencimiento, string $fechaCargo, ?array $reciboIds = null): Remesa
-    {
+    public function generar(
+        Comunidad $comunidad,
+        string $fechaVencimiento,
+        string $fechaCargo,
+        ?array $reciboIds = null,
+        bool $juntar = false,
+        array $separados = [],
+    ): Remesa {
         $cuentaAbono = $comunidad->cuentasBancarias()->first();
 
         if (! $comunidad->identificador_acreedor_sepa) {
@@ -60,7 +73,7 @@ final class GeneradorRemesa
 
         $this->comprobarMandatos($recibos, $mandatos);
 
-        return DB::transaction(function () use ($comunidad, $cuentaAbono, $recibos, $mandatos, $fechaCargo): Remesa {
+        return DB::transaction(function () use ($comunidad, $cuentaAbono, $recibos, $mandatos, $fechaCargo, $juntar, $separados): Remesa {
             $remesa = Remesa::create([
                 'comunidad_id'       => $comunidad->id,
                 'cuenta_bancaria_id' => $cuentaAbono->id,
@@ -68,24 +81,73 @@ final class GeneradorRemesa
                 'fecha_cargo'        => $fechaCargo,
             ]);
 
-            foreach ($recibos as $recibo) {
-                $remesa->lineas()->create([
-                    'recibo_id' => $recibo->id,
-                    'importe'   => $recibo->saldo,
-                    // Se copia el IBAN con el que se presenta: mañana el propietario
-                    // puede cambiar de cuenta, y esta línea tiene que seguir contando
-                    // con cuál se pidió el dinero.
-                    'iban'      => $mandatos[$recibo->cuenta_bancaria_id]->cuentaBancaria->iban,
-                ]);
-
-                // En el historial del recibo queda en qué remesa salió, que si no habría
-                // que ir buscándolo por las líneas de todas las remesas.
-                $recibo->motivoCambioEstado = __('Remesa :referencia', ['referencia' => $remesa->referencia]);
-                $recibo->update(['estado_id' => TipoEstadoRecibo::ENVIADO]);
+            foreach ($this->cargos($recibos, $juntar, $separados) as $indice => $cargo) {
+                foreach ($cargo as $recibo) {
+                    $this->presentar($remesa, $recibo, $indice + 1, $mandatos);
+                }
             }
 
             return $remesa;
         });
+    }
+
+    /**
+     * Reparte los recibos en cargos, en el orden en que llegan. Sin juntar, cada recibo es
+     * un cargo. Juntando, van en el mismo los de un propietario con la misma cuenta: un
+     * adeudo lleva un solo IBAN y un solo mandato, así que si dos recibos suyos traen
+     * cuentas distintas salen en dos cargos. La usa también la pantalla para enseñar cómo
+     * quedaría antes de generar.
+     *
+     * Los de $separados no se juntan aunque se junte el resto: o van todos sus recibos en
+     * un cargo, o cada uno en el suyo.
+     *
+     * @param  Collection<int, Recibo>  $recibos
+     * @param  string[]  $separados  claves de claveCargo()
+     * @return Collection<int, Collection<int, Recibo>>
+     */
+    public function cargos(Collection $recibos, bool $juntar, array $separados = []): Collection
+    {
+        $sueltos = fn (Collection $recibos) => $recibos->map(fn (Recibo $recibo) => collect([$recibo]));
+
+        if (! $juntar) {
+            return $sueltos($recibos)->values();
+        }
+
+        return $recibos
+            ->groupBy(fn (Recibo $recibo) => self::claveCargo($recibo))
+            ->flatMap(fn (Collection $cargo, string $clave) => in_array($clave, $separados, true)
+                ? $sueltos($cargo)
+                : [$cargo->values()])
+            ->values();
+    }
+
+    /** Lo que tienen en común los recibos que van juntos: propietario y cuenta. */
+    public static function claveCargo(Recibo $recibo): string
+    {
+        return $recibo->propietario_id.'-'.$recibo->cuenta_bancaria_id;
+    }
+
+    /**
+     * Una línea por recibo, con el número de su cargo.
+     *
+     * @param  array<int, MandatoSepa>  $mandatos
+     */
+    private function presentar(Remesa $remesa, Recibo $recibo, int $cargo, array $mandatos): void
+    {
+        $remesa->lineas()->create([
+            'recibo_id' => $recibo->id,
+            'cargo'     => $cargo,
+            'importe'   => $recibo->saldo,
+            // Se copia el IBAN con el que se presenta: mañana el propietario puede
+            // cambiar de cuenta, y esta línea tiene que seguir contando con cuál se
+            // pidió el dinero.
+            'iban'      => $mandatos[$recibo->cuenta_bancaria_id]->cuentaBancaria->iban,
+        ]);
+
+        // En el historial del recibo queda en qué remesa salió, que si no habría que ir
+        // buscándolo por las líneas de todas las remesas.
+        $recibo->motivoCambioEstado = __('Remesa :referencia', ['referencia' => $remesa->referencia]);
+        $recibo->update(['estado_id' => TipoEstadoRecibo::ENVIADO]);
     }
 
     /**

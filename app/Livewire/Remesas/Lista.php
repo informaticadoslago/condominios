@@ -50,6 +50,18 @@ class Lista extends ListaComponent
     /** Ids de los recibos que se van a remesar; se pueden desmarcar en el paso 2. */
     public array $nuevaSeleccion = [];
 
+    /**
+     * Un solo cargo por propietario y cuenta, en vez de uno por recibo. Al cambiarla, el
+     * paso 2 se repinta agrupado tal y como irá al banco.
+     */
+    public bool $nuevaJuntar = false;
+
+    /**
+     * Cargos que, aun juntando, van cada recibo por su lado: se desmarca la casilla de su
+     * fila. Claves de GeneradorRemesa::claveCargo().
+     */
+    public array $nuevaSeparados = [];
+
     public bool $devolucionAbierta = false;
 
     public ?int $devolucionRemesaId = null;
@@ -242,7 +254,17 @@ class Lista extends ListaComponent
         $this->nuevaVencimiento = $this->primerVencimientoPendiente();
         $this->nuevaFechaCargo  = now()->addDays(3)->toDateString();
         $this->nuevaSeleccion   = [];
+        $this->nuevaJuntar      = false;
+        $this->nuevaSeparados   = [];
         $this->nuevaAbierta     = true;
+    }
+
+    /** Casilla de la fila de un cargo: lo separa en sus recibos, o lo vuelve a juntar. */
+    public function alternarSeparado(string $clave): void
+    {
+        $this->nuevaSeparados = in_array($clave, $this->nuevaSeparados, true)
+            ? array_values(array_diff($this->nuevaSeparados, [$clave]))
+            : [...$this->nuevaSeparados, $clave];
     }
 
     /**
@@ -305,6 +327,8 @@ class Lista extends ListaComponent
                 $this->nuevaVencimiento,
                 $this->nuevaFechaCargo,
                 array_map('intval', $this->nuevaSeleccion),
+                $this->nuevaJuntar,
+                $this->nuevaSeparados,
             );
         } catch (RemesaNoGenerableException $e) {
             // Falta un mandato, o la comunidad no tiene identificador de acreedor: el
@@ -317,11 +341,20 @@ class Lista extends ListaComponent
         $this->nuevaAbierta   = false;
         $this->nuevaSeleccion = [];
 
+        $recibos = $remesa->lineas()->count();
+        $cargos  = $remesa->lineas()->distinct()->count('cargo');
+
         $this->dispatch('toast-success', [
-            'title' => __('Remesa :referencia generada con :count recibos', [
-                'referencia' => $remesa->referencia,
-                'count'      => $remesa->lineas()->count(),
-            ]),
+            'title' => $cargos < $recibos
+                ? __('Remesa :referencia generada con :count recibos en :cargos cargos', [
+                    'referencia' => $remesa->referencia,
+                    'count'      => $recibos,
+                    'cargos'     => $cargos,
+                ])
+                : __('Remesa :referencia generada con :count recibos', [
+                    'referencia' => $remesa->referencia,
+                    'count'      => $recibos,
+                ]),
         ]);
     }
 
@@ -337,7 +370,7 @@ class Lista extends ListaComponent
             return;
         }
 
-        if ($this->lineasEnVuelo($remesa->id)->isEmpty()) {
+        if ($this->cabezasEnVuelo($remesa->id) === []) {
             $this->dispatch('toast-error', [
                 'title' => __('No hay nada que devolver: la remesa no está dada por cobrada, o ya se devolvió todo lo cobrado'),
             ]);
@@ -386,13 +419,18 @@ class Lista extends ListaComponent
             $this->devolucionRemesaId,
         );
 
-        $enVuelo = $this->lineasEnVuelo($this->devolucionRemesaId)->keyBy('id');
+        // El banco devuelve adeudos: de la línea que nombra se pasa a la casilla de su cargo.
+        $enVuelo = $this->cabezasEnVuelo($this->devolucionRemesaId);
 
         [$casadas, $sinCasar] = $devoluciones->partition(
-            fn (array $d) => $d['linea'] && $enVuelo->has($d['linea']->id)
+            fn (array $d) => $d['linea'] && isset($enVuelo[$d['linea']->id])
         );
 
-        $this->devolucionSeleccion = $casadas->pluck('linea.id')->map('strval')->all();
+        $this->devolucionSeleccion = $casadas
+            ->map(fn (array $d) => (string) $enVuelo[$d['linea']->id])
+            ->unique()
+            ->values()
+            ->all();
         $this->devolucionSinCasar  = $sinCasar->map(fn (array $d) => [
             'referencia' => $d['referencia'],
             'deudor'     => $d['deudor'],
@@ -425,11 +463,12 @@ class Lista extends ListaComponent
         ]);
 
         // Solo las de esta remesa y que sigan en vuelo: entre abrir el modal y confirmar,
-        // otro puede haber marcado alguna.
-        $ids = $this->lineasEnVuelo($this->devolucionRemesaId)
-            ->whereIn('id', array_map('intval', $this->devolucionSeleccion))
-            ->pluck('id')
-            ->all();
+        // otro puede haber marcado alguna. Una por cargo: el servicio devuelve el resto
+        // de su cargo con ella.
+        $ids = array_values(array_intersect(
+            array_unique($this->cabezasEnVuelo($this->devolucionRemesaId)),
+            array_map('intval', $this->devolucionSeleccion),
+        ));
 
         $marcadas = $servicio->registrarVarias(
             $ids,
@@ -1128,14 +1167,33 @@ class Lista extends ListaComponent
     }
 
     /**
-     * Las que se pueden marcar como devueltas: cobradas y todavía sin devolver. Sin cobro
-     * no hay devolución posible — el banco solo puede devolver dinero que llegó a cargar.
+     * Lo que se puede marcar como devuelto, por cargo: los que tienen algo cobrado y
+     * todavía sin devolver. Sin cobro no hay devolución posible — el banco solo puede
+     * devolver dinero que llegó a cargar.
+     *
+     * Cada cargo se marca con una sola casilla, la de su primera línea (la que nombra el
+     * adeudo en el fichero), y se devuelve entero. Devuelve, para cada línea de esos
+     * cargos, el id de esa primera línea.
+     *
+     * @return array<int, int>
      */
-    private function lineasEnVuelo(?int $remesaId)
+    private function cabezasEnVuelo(?int $remesaId): array
     {
-        return $this->lineasDeRemesa($remesaId)
-            ->whereNull('fecha_devolucion')
-            ->filter(fn ($linea) => $linea->cobros_count > 0);
+        $cabezas = [];
+
+        foreach (LineaRemesa::porCargo($this->lineasDeRemesa($remesaId)) as $cargo) {
+            $enVuelo = $cargo->contains(fn (LineaRemesa $linea) => ! $linea->estaDevuelta() && $linea->cobros_count > 0);
+
+            if (! $enVuelo) {
+                continue;
+            }
+
+            foreach ($cargo as $linea) {
+                $cabezas[$linea->id] = $cargo->first()->id;
+            }
+        }
+
+        return $cabezas;
     }
 
     /**
@@ -1188,11 +1246,28 @@ class Lista extends ListaComponent
                 ->concat($generador->recibosAtrasados($this->comunidad(), $this->nuevaVencimiento))
             : collect();
 
+        $lineasDetalle = $this->detalleAbierto ? $this->lineasDeRemesa($this->detalleRemesaId) : collect();
+
         return view('livewire.remesas.lista', [
             'items'           => $items,
             'recibosAremesar' => $recibosAremesar,
-            'lineasRemesa'    => $this->devolucionAbierta ? $this->lineasDeRemesa($this->devolucionRemesaId) : collect(),
-            'lineasDetalle'   => $this->detalleAbierto ? $this->lineasDeRemesa($this->detalleRemesaId) : collect(),
+            // Los grupos de cada propietario y cuenta, también los separados a mano: la
+            // vista los enseña igual, con la casilla de su fila desmarcada.
+            'cargosAremesar'  => $generador->cargos($recibosAremesar, $this->nuevaJuntar),
+            // Cuántos adeudos irían al banco con lo marcado, tal y como lo hará generar().
+            'cargosQueVan'    => $generador->cargos(
+                $recibosAremesar->whereIn('id', $this->nuevaSeleccion),
+                $this->nuevaJuntar,
+                $this->nuevaSeparados,
+            )->count(),
+            'cargosDevolucion' => $this->devolucionAbierta
+                ? LineaRemesa::porCargo($this->lineasDeRemesa($this->devolucionRemesaId))
+                : collect(),
+            'cabezasDevolucion' => $this->devolucionAbierta
+                ? array_values(array_unique($this->cabezasEnVuelo($this->devolucionRemesaId)))
+                : [],
+            'lineasDetalle'   => $lineasDetalle,
+            'cargosDetalle'   => LineaRemesa::porCargo($lineasDetalle),
             'remesaDetalle'   => $this->detalleAbierto ? Remesa::find($this->detalleRemesaId) : null,
             'recibosAavisar'  => $this->avisoTransferenciaAbierto
                 ? $this->recibosPorTransferencia($this->avisoVencimiento)

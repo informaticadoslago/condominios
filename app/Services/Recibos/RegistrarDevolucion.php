@@ -18,15 +18,45 @@ use Illuminate\Support\Facades\DB;
  * Un recibo devuelto vuelve a entrar solo en la siguiente remesa: GeneradorRemesa
  * descarta los que tienen una línea *sin* fecha de devolución (los que siguen en vuelo),
  * y este ya no lo está.
+ *
+ * El banco devuelve adeudos, no recibos: si la línea va en un cargo con otras (recibos
+ * de un propietario juntados al generar la remesa), se devuelve el cargo entero.
  */
 class RegistrarDevolucion
 {
     /**
+     * Devuelve el cargo de esa línea: ella y las que vayan juntas en el mismo adeudo.
+     *
      * $gastos es la comisión que el banco cobró por esta devolución, que se le repercute
      * al propietario: no la asume la comunidad, que solo la adelanta. Se suma a lo que
-     * debe, así que al volver a presentarle el recibo se le cobrará con ella dentro.
+     * debe, así que al volver a presentarle el recibo se le cobrará con ella dentro. El
+     * banco la cobra una vez por adeudo, así que en un cargo de varios recibos va entera
+     * al primero que se devuelve.
+     *
+     * @return int cuántos recibos se marcaron de verdad
      */
-    public function registrar(int $lineaRemesaId, string $fecha, ?string $motivo = null, float $gastos = 0): bool
+    public function registrar(int $lineaRemesaId, string $fecha, ?string $motivo = null, float $gastos = 0): int
+    {
+        return DB::transaction(function () use ($lineaRemesaId, $fecha, $motivo, $gastos) {
+            $linea = LineaRemesa::find($lineaRemesaId);
+
+            if (! $linea) {
+                return 0;
+            }
+
+            $marcadas = 0;
+
+            foreach ($linea->delMismoCargo() as $delCargo) {
+                if ($this->registrarLinea($delCargo->id, $fecha, $motivo, $marcadas === 0 ? $gastos : 0)) {
+                    $marcadas++;
+                }
+            }
+
+            return $marcadas;
+        });
+    }
+
+    private function registrarLinea(int $lineaRemesaId, string $fecha, ?string $motivo, float $gastos): bool
     {
         return DB::transaction(function () use ($lineaRemesaId, $fecha, $motivo, $gastos) {
             $linea = LineaRemesa::whereKey($lineaRemesaId)->lockForUpdate()->first();
@@ -90,8 +120,10 @@ class RegistrarDevolucion
      * comisiones juntas en un solo apunte, se teclea el importe unitario y la suma de
      * todas cuadra con ese cargo.
      *
+     * Basta con una línea de cada cargo: las demás de su cargo se devuelven con ella.
+     *
      * @param  int[]  $lineaRemesaIds
-     * @return int cuántas se marcaron de verdad
+     * @return int cuántos recibos se marcaron de verdad
      */
     public function registrarVarias(array $lineaRemesaIds, string $fecha, ?string $motivo = null, float $gastos = 0): int
     {
@@ -99,9 +131,7 @@ class RegistrarDevolucion
             $marcadas = 0;
 
             foreach ($lineaRemesaIds as $id) {
-                if ($this->registrar((int) $id, $fecha, $motivo, $gastos)) {
-                    $marcadas++;
-                }
+                $marcadas += $this->registrar((int) $id, $fecha, $motivo, $gastos);
             }
 
             return $marcadas;

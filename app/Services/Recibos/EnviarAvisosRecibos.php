@@ -28,11 +28,13 @@ use Illuminate\Support\Facades\Mail;
 final class EnviarAvisosRecibos
 {
     /**
-     * Vista previa de a quién se avisaría del cargo de una remesa, línea a línea: un
-     * correo por recibo, no agrupado por destinatario (el importe y el inmueble son de
-     * esa línea concreta). Para enseñarlo en pantalla y dejar desmarcar antes de mandar.
+     * Vista previa de a quién se avisaría del cargo de una remesa, cargo a cargo: un
+     * correo por adeudo, no agrupado por destinatario (el importe y los inmuebles son los
+     * de ese cargo concreto). Un cargo que junta varios recibos es un solo correo, con la
+     * primera línea como `linea_id`. Para enseñarlo en pantalla y dejar desmarcar antes
+     * de mandar.
      *
-     * @return array{lineas: Collection<int, array{linea_id: int, nombre: ?string, correo: string, validado: bool, importe: float}>, sin_correo: int}
+     * @return array{lineas: Collection<int, array{linea_id: int, nombre: ?string, correo: string, validado: bool, importe: float, recibos: int}>, sin_correo: int}
      */
     public function lineasRemesa(Remesa $remesa): array
     {
@@ -44,7 +46,8 @@ final class EnviarAvisosRecibos
         $sinCorreo = 0;
         $resultado = collect();
 
-        foreach ($lineas as $linea) {
+        foreach (LineaRemesa::porCargo($lineas) as $cargo) {
+            $linea  = $cargo->first();
             $correo = $this->correoDe($linea->recibo);
 
             if (! $correo) {
@@ -58,7 +61,8 @@ final class EnviarAvisosRecibos
                 'nombre'   => $linea->recibo?->propietario?->persona?->nombreCompleto,
                 'correo'   => $correo->valor,
                 'validado' => $correo->estaValidado(),
-                'importe'  => (float) $linea->importe,
+                'importe'  => (float) $cargo->sum('importe'),
+                'recibos'  => $cargo->count(),
             ]);
         }
 
@@ -66,7 +70,8 @@ final class EnviarAvisosRecibos
     }
 
     /**
-     * Manda el aviso de cargo de una línea de remesa ya seleccionada (ver lineasRemesa).
+     * Manda el aviso de cargo de una línea de remesa ya seleccionada (ver lineasRemesa):
+     * un solo correo con todo su cargo, y constancia en cada recibo que lleva.
      * $cc/$cco igual que en enviarTransferencia: sueltos, solo se comprueba que tengan
      * forma de correo.
      */
@@ -95,7 +100,12 @@ final class EnviarAvisosRecibos
         }
 
         $envio->queue($mailable);
-        $this->registrar($linea->recibo, $mailable, $correo->valor);
+
+        foreach ($mailable->lineas() as $delCargo) {
+            if ($delCargo->recibo) {
+                $this->registrar($delCargo->recibo, $mailable, $correo->valor);
+            }
+        }
 
         return true;
     }

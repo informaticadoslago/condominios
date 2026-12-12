@@ -78,6 +78,41 @@ body {
     font-size: 20px;
 }
 
+/* Recibos que junta un cargo: inmueble y cuota a la izquierda, importe a la derecha. */
+.recibos {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 20px;
+    font-size: 14px;
+}
+
+.recibos th {
+    text-align: left;
+    padding: 6px 0;
+    color: #111827;
+    font-weight: normal;
+    vertical-align: top;
+}
+
+.recibos td {
+    text-align: right;
+    padding: 6px 0;
+    color: #111827;
+    white-space: nowrap;
+    vertical-align: top;
+}
+
+.recibos tr + tr th,
+.recibos tr + tr td {
+    border-top: 1px solid #e5e7eb;
+}
+
+.recibos .concepto {
+    display: block;
+    color: #6b7280;
+    font-size: 13px;
+}
+
 .cuenta {
     font-family: "Courier New", Courier, monospace;
 }

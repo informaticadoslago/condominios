@@ -32,6 +32,8 @@
         th.der, td.der { text-align: right; }
         tbody td { border-bottom: 0.3pt solid #ccc; }
         tfoot td { border-top: 0.6pt solid #000; font-weight: bold; }
+        tr.cargo td { background: #eee; font-weight: bold; }
+        td.dentro { padding-left: 14pt; }
     </style>
 </head>
 <body>
@@ -71,15 +73,27 @@
         </tr>
     </thead>
     <tbody>
-        @forelse ($lineas as $linea)
-            <tr>
-                <td class="izq">
-                    {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
-                    {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
-                </td>
-                <td class="izq">{{ $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
-                <td class="der">{{ $fmt($linea->importe) }}</td>
-            </tr>
+        @forelse ($cargos as $cargo)
+            @php
+                $junto = $cargo->count() > 1;
+            @endphp
+            @if ($junto)
+                <tr class="cargo">
+                    <td class="izq">{{ __('Un cargo de :count recibos', ['count' => $cargo->count()]) }}</td>
+                    <td class="izq">{{ $cargo->first()->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                    <td class="der">{{ $fmt($cargo->sum('importe')) }}</td>
+                </tr>
+            @endif
+            @foreach ($cargo as $linea)
+                <tr>
+                    <td @class(['izq', 'dentro' => $junto])>
+                        {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
+                        {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
+                    </td>
+                    <td class="izq">{{ $junto ? '' : $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                    <td class="der">{{ $fmt($linea->importe) }}</td>
+                </tr>
+            @endforeach
         @empty
             <tr>
                 <td class="izq" colspan="3">{{ __('Esta remesa no tiene recibos.') }}</td>

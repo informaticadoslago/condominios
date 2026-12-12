@@ -16,6 +16,9 @@ use Illuminate\Support\Collection;
  * adeudo escribimos `{referencia de la remesa}-{id de línea}` (ver FicheroRemesaSepa), y
  * el banco lo devuelve en `OrgnlEndToEndId`. Ni el importe ni el IBAN valdrían: dos
  * inmuebles del mismo propietario comparten mandato y pueden coincidir en importe.
+ *
+ * En un cargo que junta varios recibos, el identificador es el de su primera línea: se
+ * devuelve esa, y de ella se llega al resto del cargo (LineaRemesa::delMismoCargo).
  */
 final class LeerDevolucionesSepa
 {

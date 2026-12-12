@@ -273,6 +273,13 @@
                         @endif
                     </p>
 
+                    {{-- Al cambiarla se repinta la tabla tal y como irá al banco: los recibos
+                         de cada propietario y cuenta, debajo de la fila de su cargo. --}}
+                    <label class="inline-flex items-center gap-2 mb-3 text-sm">
+                        <input type="checkbox" wire:model.live="nuevaJuntar" />
+                        {{ __('Juntar en un solo cargo los recibos de cada propietario') }}
+                    </label>
+
                     <div class="max-h-96 overflow-y-auto border rounded-lg">
                         <table class="table-striped w-full table-auto text-sm text-left">
                             <thead class="font-medium border-b">
@@ -286,20 +293,49 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y">
-                                @foreach ($recibosAremesar as $recibo)
-                                    <tr wire:key="remesar-{{ $recibo->id }}">
-                                        <td class="py-2 px-3">
-                                            <input type="checkbox" wire:model.live="nuevaSeleccion" value="{{ $recibo->id }}" />
-                                        </td>
-                                        <td class="py-2 px-3 whitespace-nowrap">
-                                            {{ $recibo->inmueble?->tipoInmueble?->descripcion }}
-                                            {{ $recibo->inmueble?->planta }} {{ $recibo->inmueble?->puerta }}
-                                        </td>
-                                        <td class="py-2 px-3 mayusculas">{{ $recibo->propietario?->persona?->nombreCompleto }}</td>
-                                        <td class="py-2 px-3">{{ $recibo->cuentaBancaria?->iban }}</td>
-                                        <td class="py-2 px-3 whitespace-nowrap">{{ $recibo->fecha_vencimiento->format('d/m/Y') }}</td>
-                                        <td class="py-2 px-3 text-right">{{ number_format((float) $recibo->saldo, 2, ',', '.') }}</td>
-                                    </tr>
+                                @foreach ($cargosAremesar as $cargo)
+                                    @php
+                                        $junto    = $cargo->count() > 1;
+                                        $clave    = $junto ? \App\Services\Recibos\GeneradorRemesa::claveCargo($cargo->first()) : null;
+                                        $separado = $junto && in_array($clave, $nuevaSeparados, true);
+                                    @endphp
+                                    @if ($junto)
+                                        {{-- Desmarcando su casilla, sus recibos van cada uno en su cargo; la
+                                             fila se queda para poder volver a juntarlos. El cargo suma solo
+                                             lo marcado: lo desmarcado no va al banco. --}}
+                                        <tr wire:key="remesar-cargo-{{ $cargo->first()->id }}" @class(['is-active' => ! $separado])>
+                                            <td class="py-2 px-3 text-center"><i class="fa-solid fa-layer-group"></i></td>
+                                            <td class="py-2 px-3 whitespace-nowrap">
+                                                <label class="inline-flex items-center gap-2">
+                                                    <input type="checkbox" wire:click="alternarSeparado('{{ $clave }}')" @checked(! $separado) />
+                                                    {{ __('Un cargo de :count recibos', ['count' => $cargo->count()]) }}
+                                                </label>
+                                            </td>
+                                            <td class="py-2 px-3 mayusculas">{{ $cargo->first()->propietario?->persona?->nombreCompleto }}</td>
+                                            <td class="py-2 px-3">{{ $cargo->first()->cuentaBancaria?->iban }}</td>
+                                            <td class="py-2 px-3"></td>
+                                            <td class="py-2 px-3 text-right">
+                                                @unless ($separado)
+                                                    {{ number_format($cargo->whereIn('id', $nuevaSeleccion)->sum('saldo'), 2, ',', '.') }}
+                                                @endunless
+                                            </td>
+                                        </tr>
+                                    @endif
+                                    @foreach ($cargo as $recibo)
+                                        <tr wire:key="remesar-{{ $recibo->id }}">
+                                            <td class="py-2 px-3">
+                                                <input type="checkbox" wire:model.live="nuevaSeleccion" value="{{ $recibo->id }}" />
+                                            </td>
+                                            <td @class(['py-2 px-3 whitespace-nowrap', 'pl-8' => $junto])>
+                                                {{ $recibo->inmueble?->tipoInmueble?->descripcion }}
+                                                {{ $recibo->inmueble?->planta }} {{ $recibo->inmueble?->puerta }}
+                                            </td>
+                                            <td class="py-2 px-3 mayusculas">{{ $junto ? '' : $recibo->propietario?->persona?->nombreCompleto }}</td>
+                                            <td class="py-2 px-3">{{ $junto ? '' : $recibo->cuentaBancaria?->iban }}</td>
+                                            <td class="py-2 px-3 whitespace-nowrap">{{ $recibo->fecha_vencimiento->format('d/m/Y') }}</td>
+                                            <td class="py-2 px-3 text-right">{{ number_format((float) $recibo->saldo, 2, ',', '.') }}</td>
+                                        </tr>
+                                    @endforeach
                                 @endforeach
                             </tbody>
                         </table>
@@ -307,6 +343,9 @@
 
                     <p class="mt-3 font-medium">
                         {{ __('Marcados') }}: {{ count($nuevaSeleccion) }} {{ __('de') }} {{ count($recibosAremesar) }}
+                        @if ($nuevaJuntar)
+                            {{ __('en :count cargos', ['count' => $cargosQueVan]) }}
+                        @endif
                         —
                         {{ number_format($recibosAremesar->whereIn('id', $nuevaSeleccion)->sum('saldo'), 2, ',', '.') }}
                     </p>
@@ -434,43 +473,66 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y">
-                            @foreach ($lineasRemesa as $linea)
-                                <tr wire:key="devolver-{{ $linea->id }}"
-                                    @class(['opacity-60' => $linea->estaDevuelta()])>
-                                    <td class="py-2 px-3">
-                                        {{-- Las ya devueltas se ven, pero sin casilla: no se
-                                             vuelven a marcar. Tampoco las que no llegaron a
-                                             cobrarse, que no tienen nada que devolver. --}}
-                                        @if (! $linea->estaDevuelta() && $linea->cobros_count)
-                                            <input type="checkbox" wire:model.live="devolucionSeleccion" value="{{ $linea->id }}" />
-                                        @endif
-                                    </td>
-                                    <td class="py-2 px-3 whitespace-nowrap">
-                                        {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
-                                        {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
-                                    </td>
-                                    <td class="py-2 px-3 mayusculas">{{ $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
-                                    <td class="py-2 px-3">{{ $linea->iban }}</td>
-                                    <td class="py-2 px-3 text-right">{{ number_format((float) $linea->importe, 2, ',', '.') }}</td>
-                                    <td class="py-2 px-3 whitespace-nowrap">
-                                        @if ($linea->estaDevuelta())
-                                            <span class="text-red-700 dark:text-red-400">
-                                                <i class="fa-solid fa-rotate-left"></i>
-                                                {{ $linea->fecha_devolucion->format('d/m/Y') }}
-                                            </span>
-                                            @if ($linea->motivo_devolucion)
-                                                <span class="text-gray-500">— {{ $linea->motivo_devolucion }}</span>
+                            @foreach ($cargosDevolucion as $cargo)
+                                @php
+                                    $junto = $cargo->count() > 1;
+                                    // Una casilla por cargo: el banco devuelve el adeudo
+                                    // entero. Las ya devueltas se ven, pero sin casilla: no
+                                    // se vuelven a marcar. Tampoco las que no llegaron a
+                                    // cobrarse, que no tienen nada que devolver.
+                                    $devolvible = in_array($cargo->first()->id, $cabezasDevolucion, true);
+                                @endphp
+                                @if ($junto)
+                                    <tr wire:key="devolver-cargo-{{ $cargo->first()->id }}" class="is-active">
+                                        <td class="py-2 px-3">
+                                            @if ($devolvible)
+                                                <input type="checkbox" wire:model.live="devolucionSeleccion" value="{{ $cargo->first()->id }}" />
                                             @endif
-                                            @if ((float) $linea->gastos_devolucion > 0)
-                                                <span class="text-gray-500">
-                                                    (+{{ number_format((float) $linea->gastos_devolucion, 2, ',', '.') }} €)
+                                        </td>
+                                        <td class="py-2 px-3 whitespace-nowrap">
+                                            {{ __('Un cargo de :count recibos', ['count' => $cargo->count()]) }}
+                                        </td>
+                                        <td class="py-2 px-3 mayusculas">{{ $cargo->first()->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                                        <td class="py-2 px-3">{{ $cargo->first()->iban }}</td>
+                                        <td class="py-2 px-3 text-right">{{ number_format((float) $cargo->sum('importe'), 2, ',', '.') }}</td>
+                                        <td class="py-2 px-3"></td>
+                                    </tr>
+                                @endif
+                                @foreach ($cargo as $linea)
+                                    <tr wire:key="devolver-{{ $linea->id }}"
+                                        @class(['opacity-60' => $linea->estaDevuelta()])>
+                                        <td class="py-2 px-3">
+                                            @if (! $junto && $devolvible)
+                                                <input type="checkbox" wire:model.live="devolucionSeleccion" value="{{ $linea->id }}" />
+                                            @endif
+                                        </td>
+                                        <td @class(['py-2 px-3 whitespace-nowrap', 'pl-8' => $junto])>
+                                            {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
+                                            {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
+                                        </td>
+                                        <td class="py-2 px-3 mayusculas">{{ $junto ? '' : $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                                        <td class="py-2 px-3">{{ $junto ? '' : $linea->iban }}</td>
+                                        <td class="py-2 px-3 text-right">{{ number_format((float) $linea->importe, 2, ',', '.') }}</td>
+                                        <td class="py-2 px-3 whitespace-nowrap">
+                                            @if ($linea->estaDevuelta())
+                                                <span class="text-red-700 dark:text-red-400">
+                                                    <i class="fa-solid fa-rotate-left"></i>
+                                                    {{ $linea->fecha_devolucion->format('d/m/Y') }}
                                                 </span>
+                                                @if ($linea->motivo_devolucion)
+                                                    <span class="text-gray-500">— {{ $linea->motivo_devolucion }}</span>
+                                                @endif
+                                                @if ((float) $linea->gastos_devolucion > 0)
+                                                    <span class="text-gray-500">
+                                                        (+{{ number_format((float) $linea->gastos_devolucion, 2, ',', '.') }} €)
+                                                    </span>
+                                                @endif
+                                            @else
+                                                —
                                             @endif
-                                        @else
-                                            —
-                                        @endif
-                                    </td>
-                                </tr>
+                                        </td>
+                                    </tr>
+                                @endforeach
                             @endforeach
                         </tbody>
                     </table>
@@ -609,6 +671,9 @@
                             'count'   => count($lineasDetalle),
                             'importe' => number_format((float) $lineasDetalle->sum('importe'), 2, ',', '.').' €',
                         ]) }}
+                        @if (count($cargosDetalle) < count($lineasDetalle))
+                            — {{ __('van al banco en :count cargos', ['count' => count($cargosDetalle)]) }}
+                        @endif
                     </p>
 
                     <div class="max-h-96 overflow-y-auto border rounded-lg">
@@ -623,30 +688,46 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y">
-                                @foreach ($lineasDetalle as $linea)
-                                    <tr wire:key="detalle-{{ $linea->id }}">
-                                        <td class="py-2 px-3 whitespace-nowrap">
-                                            {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
-                                            {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
-                                        </td>
-                                        <td class="py-2 px-3 mayusculas">{{ $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
-                                        <td class="py-2 px-3">{{ $linea->iban }}</td>
-                                        <td class="py-2 px-3 text-right">{{ number_format((float) $linea->importe, 2, ',', '.') }}</td>
-                                        <td class="py-2 px-3 whitespace-nowrap">
-                                            @if ($linea->fecha_devolucion)
-                                                <span class="text-red-600">
-                                                    {{ __('Devuelto') }} {{ $linea->fecha_devolucion->format('d/m/Y') }}
-                                                </span>
-                                                @if ($linea->motivo_devolucion)
-                                                    <div class="text-xs text-gray-500">{{ $linea->motivo_devolucion }}</div>
+                                @foreach ($cargosDetalle as $cargo)
+                                    @php
+                                        $junto = $cargo->count() > 1;
+                                    @endphp
+                                    @if ($junto)
+                                        <tr wire:key="detalle-cargo-{{ $cargo->first()->id }}" class="is-active">
+                                            <td class="py-2 px-3 whitespace-nowrap">
+                                                {{ __('Un cargo de :count recibos', ['count' => $cargo->count()]) }}
+                                            </td>
+                                            <td class="py-2 px-3 mayusculas">{{ $cargo->first()->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                                            <td class="py-2 px-3">{{ $cargo->first()->iban }}</td>
+                                            <td class="py-2 px-3 text-right">{{ number_format((float) $cargo->sum('importe'), 2, ',', '.') }}</td>
+                                            <td class="py-2 px-3"></td>
+                                        </tr>
+                                    @endif
+                                    @foreach ($cargo as $linea)
+                                        <tr wire:key="detalle-{{ $linea->id }}">
+                                            <td @class(['py-2 px-3 whitespace-nowrap', 'pl-8' => $junto])>
+                                                {{ $linea->recibo?->inmueble?->tipoInmueble?->descripcion }}
+                                                {{ $linea->recibo?->inmueble?->planta }} {{ $linea->recibo?->inmueble?->puerta }}
+                                            </td>
+                                            <td class="py-2 px-3 mayusculas">{{ $junto ? '' : $linea->recibo?->propietario?->persona?->nombreCompleto }}</td>
+                                            <td class="py-2 px-3">{{ $junto ? '' : $linea->iban }}</td>
+                                            <td class="py-2 px-3 text-right">{{ number_format((float) $linea->importe, 2, ',', '.') }}</td>
+                                            <td class="py-2 px-3 whitespace-nowrap">
+                                                @if ($linea->fecha_devolucion)
+                                                    <span class="text-red-600">
+                                                        {{ __('Devuelto') }} {{ $linea->fecha_devolucion->format('d/m/Y') }}
+                                                    </span>
+                                                    @if ($linea->motivo_devolucion)
+                                                        <div class="text-xs text-gray-500">{{ $linea->motivo_devolucion }}</div>
+                                                    @endif
+                                                @elseif ($linea->cobros_count)
+                                                    <span class="text-green-600">{{ __('Cobrado') }}</span>
+                                                @else
+                                                    <span class="text-gray-500">{{ __('Presentado') }}</span>
                                                 @endif
-                                            @elseif ($linea->cobros_count)
-                                                <span class="text-green-600">{{ __('Cobrado') }}</span>
-                                            @else
-                                                <span class="text-gray-500">{{ __('Presentado') }}</span>
-                                            @endif
-                                        </td>
-                                    </tr>
+                                            </td>
+                                        </tr>
+                                    @endforeach
                                 @endforeach
                             </tbody>
                         </table>
@@ -782,8 +863,9 @@
             </x-slot>
         </x-dosl.dialog-modal>
 
-        {{-- Avisar del cargo: un correo por línea de remesa (un recibo, un inmueble), con
-             casilla para dejar a alguien fuera y "+" para CC/CCO antes de mandar nada. --}}
+        {{-- Avisar del cargo: un correo por cargo (un recibo, o los de un propietario si se
+             juntaron), con casilla para dejar a alguien fuera y "+" para CC/CCO antes de
+             mandar nada. --}}
         <x-dosl.dialog-modal wire:model.live="avisoRemesaAbierto" maxWidth="2xl">
             <x-slot name="title">
                 {{ __('Avisar por correo del cargo') }}
@@ -811,7 +893,14 @@
                                     <td class="py-2 px-3">
                                         <input type="checkbox" wire:model.live="avisoRemesaSeleccion" value="{{ $linea['linea_id'] }}" />
                                     </td>
-                                    <td class="py-2 px-3 mayusculas">{{ $linea['nombre'] }}</td>
+                                    <td class="py-2 px-3">
+                                        <span class="mayusculas">{{ $linea['nombre'] }}</span>
+                                        @if (($linea['recibos'] ?? 1) > 1)
+                                            <span class="text-xs text-gray-500">
+                                                — {{ __('un cargo de :count recibos', ['count' => $linea['recibos']]) }}
+                                            </span>
+                                        @endif
+                                    </td>
                                     <td class="py-2 px-3">
                                         {{ $linea['correo'] }}
                                         @unless ($linea['validado'])

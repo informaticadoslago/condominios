@@ -3,11 +3,14 @@
 namespace App\Services\Recibos;
 
 use App\Exceptions\MandatoSepaFaltanteException;
+use App\Models\LineaRemesa;
 use App\Models\MandatoSepa;
+use App\Models\Recibo;
 use App\Models\Remesa;
 use Digitick\Sepa\GroupHeader;
 use Digitick\Sepa\PaymentInformation;
 use Digitick\Sepa\TransferFile\Factory\TransferFileFacadeFactory;
+use Illuminate\Support\Collection;
 
 /**
  * XML de adeudos directos (pain.008) de una remesa, con digitick/sepa-xml.
@@ -16,6 +19,9 @@ use Digitick\Sepa\TransferFile\Factory\TransferFileFacadeFactory;
  *
  * Los importes se pasan en CÉNTIMOS enteros, que es lo que espera el paquete: los
  * recibos guardan euros con dos decimales, así que se convierten aquí y una sola vez.
+ *
+ * Un adeudo por cargo, no por línea: las líneas juntadas en un mismo cargo (recibos de un
+ * propietario, ver GeneradorRemesa::cargos) van en un único adeudo por la suma.
  */
 final class FicheroRemesaSepa
 {
@@ -60,20 +66,26 @@ final class FicheroRemesaSepa
 
         $this->comprobarMandatos($remesa, $mandatos);
 
-        foreach ($remesa->lineas as $linea) {
+        foreach (LineaRemesa::porCargo($remesa->lineas) as $lineas) {
+            // Todas las de un cargo comparten cuenta (ver GeneradorRemesa::cargos): la
+            // primera da el IBAN, el mandato y el identificador del adeudo.
+            $linea   = $lineas->first();
             $recibo  = $linea->recibo;
             $cuenta  = $recibo->cuentaBancaria;
             $mandato = $mandatos[$recibo->cuenta_bancaria_id];
 
             $adeudo = [
-                'amount'                => (int) round((float) $linea->importe * 100),
+                // Se suman céntimos, no euros: sumar decimales en coma flotante puede
+                // dejar el total un céntimo por debajo al redondear.
+                'amount'                => $lineas->sum(fn (LineaRemesa $l) => (int) round((float) $l->importe * 100)),
                 'debtorIban'            => $this->limpiar($linea->iban),
                 'debtorName'            => mb_substr((string) $cuenta->titularReal()?->nombreCompleto, 0, 70),
                 'debtorMandate'         => $mandato->referencia,
                 'debtorMandateSignDate' => $mandato->fecha_firma->format('Y-m-d'),
-                'remittanceInformation' => $this->concepto($recibo),
-                // La línea de remesa, que es única por intento de cobro: si el recibo se
-                // devuelve y se vuelve a presentar, el segundo adeudo lleva otro.
+                'remittanceInformation' => $this->concepto($lineas->pluck('recibo')),
+                // La primera línea del cargo, que es única por intento de cobro: si el
+                // recibo se devuelve y se vuelve a presentar, el segundo adeudo lleva otro.
+                // Al leer la devolución, de esa línea se llega a todo su cargo.
                 'endToEndId'            => $remesa->referencia.'-'.$linea->id,
             ];
 
@@ -130,12 +142,26 @@ final class FicheroRemesaSepa
         }
     }
 
-    /** Lo que verá el propietario en su extracto. */
-    private function concepto($recibo): string
+    /**
+     * Lo que verá el propietario en su extracto: «Recibo 3 1 A», o con un cargo de varios,
+     * «Recibos 3 1 A, 3 G 5». El aviso por correo del cargo enseña este mismo texto.
+     *
+     * @param  Collection<int, Recibo>  $recibos
+     */
+    public function concepto(Collection $recibos): string
     {
-        $inmueble = trim(($recibo->inmueble?->planta ?? '').' '.($recibo->inmueble?->puerta ?? ''));
+        $recibos = $recibos->filter()->values();
 
-        return mb_substr(trim(__('Recibo').' '.$recibo->numero_pago.' '.$inmueble), 0, 140);
+        $cada = $recibos->map(function (Recibo $recibo) {
+            $inmueble = trim(($recibo->inmueble?->planta ?? '').' '.($recibo->inmueble?->puerta ?? ''));
+
+            return trim($recibo->numero_pago.' '.$inmueble);
+        });
+
+        $etiqueta = $recibos->count() > 1 ? __('Recibos') : __('Recibo');
+
+        // El banco no admite más de 140 caracteres.
+        return mb_substr(trim($etiqueta.' '.$cada->implode(', ')), 0, 140);
     }
 
     private function limpiar(?string $valor): string
