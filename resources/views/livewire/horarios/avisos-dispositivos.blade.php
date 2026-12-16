@@ -22,7 +22,6 @@
                 </label>
             @endforeach
         </div>
-        <x-input-error for="marcados" class="mt-2" />
     </x-slot>
 
     <x-slot name="footer">

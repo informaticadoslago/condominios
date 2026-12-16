@@ -13,7 +13,7 @@ use Livewire\Component;
  * "Configuración avisos" del horario semanal: a qué dispositivos del usuario van los
  * avisos de sesión de este horario (las campanas de Editar). Con "Todos", a todos,
  * también a los que añada después; si no, solo a los marcados, y uno nuevo no recibe
- * nada hasta que se marque.
+ * nada hasta que se marque. Sin ninguno marcado, ese horario no avisa.
  */
 class AvisosDispositivos extends Component
 {
@@ -48,37 +48,32 @@ class AvisosDispositivos extends Component
             ->pluck('push_subscription_id');
 
         $this->todos = $guardados->isEmpty();
-        $this->marcados = ($this->todos ? $this->dispositivos->pluck('id') : $guardados)->map(fn ($id) => (string) $id)->all();
+        $this->marcados = $this->todos ? $this->idsDispositivos() : $guardados->filter()->map(fn ($id) => (string) $id)->values()->all();
 
-        $this->resetValidation();
         $this->abrir = true;
     }
 
-    /** Con "Todos" se ven todos marcados; al quitarlo se parte de ahí para desmarcar. */
+    /** "Todos" los marca todos; al quitarlo se quedan todos sin marcar. */
     public function updatedTodos(): void
     {
-        if ($this->todos) {
-            $this->marcados = $this->dispositivos->pluck('id')->map(fn ($id) => (string) $id)->all();
-        }
+        $this->marcados = $this->todos ? $this->idsDispositivos() : [];
+    }
 
-        $this->resetValidation();
+    private function idsDispositivos(): array
+    {
+        return $this->dispositivos->pluck('id')->map(fn ($id) => (string) $id)->all();
     }
 
     public function guardar(): void
     {
         $marcados = $this->dispositivos->pluck('id')->intersect(array_map('intval', $this->marcados))->values();
 
-        if (! $this->todos && $marcados->isEmpty()) {
-            $this->addError('marcados', __('Marca al menos un dispositivo.'));
-
-            return;
-        }
-
         DB::transaction(function () use ($marcados) {
             HorarioAvisoDispositivo::where('user_id', Auth::id())->where('horario_id', $this->horarioId)->delete();
 
             if (! $this->todos) {
-                foreach ($marcados as $id) {
+                // La fila sin dispositivo (null) es la que dice que no es "Todos".
+                foreach ([null, ...$marcados] as $id) {
                     HorarioAvisoDispositivo::create([
                         'user_id' => Auth::id(),
                         'horario_id' => $this->horarioId,

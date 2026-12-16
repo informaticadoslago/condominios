@@ -13,8 +13,8 @@ use Illuminate\Console\Command;
  * los de hoy cuya hora_aviso es este minuto: la hora va ya calculada en cada aviso (ver
  * HorarioSesionAviso::recalcular()), aquí no se mira ninguna jornada.
  *
- * No se manda nada a quien tenga las notificaciones desactivadas, no esté activo o ya no
- * tenga acceso al horario.
+ * No se manda nada a quien tenga las notificaciones desactivadas, no esté activo, ya no
+ * tenga acceso al horario o no tenga ningún dispositivo marcado en él.
  */
 class HorariosAvisos extends Command
 {
@@ -33,7 +33,7 @@ class HorariosAvisos extends Command
             ->whereHas('user', fn ($q) => $q->activo()->where('notificaciones_push', true))
             ->get();
 
-        // Los dispositivos elegidos por cada usuario en cada horario; sin ninguno, van a todos.
+        // Lo elegido por cada usuario en cada horario (ver HorarioAvisoDispositivo); sin filas, van a todos.
         $elegidos = $avisos->isEmpty() ? collect() : HorarioAvisoDispositivo::whereIn('user_id', $avisos->pluck('user_id')->unique())
             ->whereIn('horario_id', $avisos->pluck('horario_id')->unique())
             ->get()
@@ -44,7 +44,11 @@ class HorariosAvisos extends Command
                 continue;
             }
 
-            $dispositivos = $elegidos->get($aviso->user_id.'-'.$aviso->horario_id)?->pluck('push_subscription_id')->all();
+            $dispositivos = $elegidos->get($aviso->user_id.'-'.$aviso->horario_id)?->pluck('push_subscription_id')->filter()->values()->all();
+
+            if ($dispositivos === []) {
+                continue;
+            }
 
             $aviso->user->notify(new AvisoSesion($aviso, $dispositivos));
             $enviados++;
