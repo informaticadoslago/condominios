@@ -21,13 +21,20 @@ class Importar extends Component
         ];
     }
 
+    /** El mismo permiso que el menú de Administración del sistema, donde está la entrada. */
+    private const PERMISO = 'menu-administracion-sistema';
+
     public function mount(): void
     {
+        $this->authorize(self::PERMISO);
+
         $this->abrir = true;
     }
 
     public function importar()
     {
+        $this->authorize(self::PERMISO);
+
         $this->validate();
 
         if (! $this->zip) {

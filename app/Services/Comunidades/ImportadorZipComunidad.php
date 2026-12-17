@@ -153,6 +153,8 @@ class ImportadorZipComunidad
                             $bloques[$tablaDestino] = $filas;
                         }
 
+                        $this->rechazarTablasAjenas(array_keys($bloques));
+
                         foreach ($this->ordenarTablasImportacion($bloques) as $tablaDestino) {
                             $filas = $bloques[$tablaDestino];
 
@@ -254,52 +256,69 @@ class ImportadorZipComunidad
     }
 
     /**
+     * Las únicas tablas que se importan, en el orden en que se reconstruyen: las mismas
+     * que escribe ComunidadExportador. Cualquier otra en el ZIP lo hace inválido entero.
+     */
+    private const TABLAS = [
+        'personas',
+        'comunidades',
+        'personas_comunidad',
+        'direcciones',
+        'contactos',
+        'comunidad_directivos',
+        'convocatorias_juntas',
+        'lineas_orden_del_dia',
+        'propietarios',
+        'proveedores',
+        'cuentas_bancarias',
+        'mandatos_sepa',
+        'inmuebles',
+        'titularidades',
+        'formas_pago_inmuebles',
+        'grupos_de_reparto',
+        'inmueble_grupo_de_reparto',
+        'presupuestos',
+        'conceptos_presupuestos',
+        'recibos',
+        'remesas',
+        'lineas_remesas',
+        'cobros',
+        'correos_enviados',
+        'documentos',
+        'facturas_proveedores',
+        'pagos_facturas',
+        'historial_estados',
+    ];
+
+    /**
+     * Un ZIP con filas de otra tabla (usuarios, roles, permisos…) no es una exportación
+     * de comunidad: se rechaza antes de insertar nada.
+     *
+     * @param  array<int, string>  $tablas
+     */
+    private function rechazarTablasAjenas(array $tablas): void
+    {
+        $ajenas = array_values(array_diff($tablas, self::TABLAS));
+
+        if ($ajenas === []) {
+            return;
+        }
+
+        Log::warning('Importación de comunidad rechazada: el ZIP trae tablas que no son de una comunidad', [
+            'tablas' => $ajenas,
+            'user_id' => Auth::id(),
+        ]);
+
+        throw new RuntimeException('El ZIP trae datos que no son de una comunidad. No se ha importado nada.');
+    }
+
+    /**
      * @param  array<string, \SimpleXMLElement>  $bloques
      * @return array<int, string>
      */
     private function ordenarTablasImportacion(array $bloques): array
     {
-        $orden = [
-            'personas',
-            'comunidades',
-            'personas_comunidad',
-            'direcciones',
-            'contactos',
-            'comunidad_directivos',
-            'convocatorias_juntas',
-            'lineas_orden_del_dia',
-            'propietarios',
-            'proveedores',
-            'cuentas_bancarias',
-            'mandatos_sepa',
-            'inmuebles',
-            'titularidades',
-            'formas_pago_inmuebles',
-            'grupos_de_reparto',
-            'inmueble_grupo_de_reparto',
-            'presupuestos',
-            'conceptos_presupuestos',
-            'recibos',
-            'remesas',
-            'lineas_remesas',
-            'cobros',
-            'correos_enviados',
-            'documentos',
-            'facturas_proveedores',
-            'pagos_facturas',
-            'historial_estados',
-        ];
-
-        $presentes = array_keys($bloques);
-        $ordenadas = array_values(array_intersect($orden, $presentes));
-
-        foreach ($presentes as $tabla) {
-            if (! in_array($tabla, $ordenadas, true)) {
-                $ordenadas[] = $tabla;
-            }
-        }
-
-        return $ordenadas;
+        return array_values(array_intersect(self::TABLAS, array_keys($bloques)));
     }
 
     private function tablaConIdAutoIncrement(string $tabla): bool

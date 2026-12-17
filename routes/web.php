@@ -194,7 +194,9 @@ Route::middleware([
         Route::get('/backups/{fichero}/descargar', BackupDescargaController::class)
             ->where('fichero', '.*')
             ->name('backups.download');
-        Route::get('/comunidades/importar', ComunidadesImportar::class)->name('comunidades.importar');
+        Route::get('/comunidades/importar', ComunidadesImportar::class)
+            ->can('menu-administracion-sistema')
+            ->name('comunidades.importar');
     });
 
     Route::get('/comunidades', ComunidadesLista::class)->name('comunidades.index');
