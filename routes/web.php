@@ -190,9 +190,12 @@ Route::middleware([
             ->can('correo-prueba-enviar')
             ->name('pruebas-correo.index');
         Route::get('/jobs', JobsLista::class)->name('jobs.index');
-        Route::get('/backups', BackupsLista::class)->name('backups.index');
+        Route::get('/backups', BackupsLista::class)
+            ->can('backup-list')
+            ->name('backups.index');
         Route::get('/backups/{fichero}/descargar', BackupDescargaController::class)
             ->where('fichero', '.*')
+            ->can('backup-download')
             ->name('backups.download');
         Route::get('/comunidades/importar', ComunidadesImportar::class)
             ->can('menu-administracion-sistema')
