@@ -6,10 +6,12 @@
         {{ __('Comunidades de propietarios') }}
     </x-slot>
     <x-slot name="botonera">
-        <x-button type="button" class="btn btn-nuevo" id="btn-nuevo-comunidad"
-            wire:click="$dispatch('abrir-crear-comunidad')" title="{{ __('Nuevo') }}">
-            <i class="fa-solid fa-plus"> </i>{{ __('Nuevo') }}
-        </x-button>
+        @can('comunidad-create')
+            <x-button type="button" class="btn btn-nuevo" id="btn-nuevo-comunidad"
+                wire:click="$dispatch('abrir-crear-comunidad')" title="{{ __('Nuevo') }}">
+                <i class="fa-solid fa-plus"> </i>{{ __('Nuevo') }}
+            </x-button>
+        @endcan
         @include('livewire.parciales.boton-acceso-directo')
     </x-slot>
 
@@ -47,6 +49,7 @@
                                 <td class="px-6 py-4">{{ $item->estado?->descripcion }}</td>
                                 <td class="px-4 whitespace-nowrap">
                                     @if ($item->estado_id == \App\Models\Comunidad::ESTADO_ACTIVO)
+                                        @can('comunidad-edit')
                                         <x-button type="button" class="btn-editar" id="btn-editar-comunidad-{{ $item->id }}"
                                             wire:click="$dispatch('comunidad-editar', {id: {{ $item->id }}})"
                                             title="{{ __('Modificar') }}">
@@ -61,21 +64,26 @@
                                             title="{{ $item->empresa_contable_id ? __('Ya enlazada con la contabilidad') : __('Enlace contabilidad') }}">
                                             <i class="fa-solid fa-link"> </i>
                                         </x-button>
+                                        @endcan
                                         @if (in_array($item->id, $idsAccesibles))
                                             @include('livewire.parciales.boton-ficha-inicio', [
                                                 'id'  => $item->id,
                                                 'url' => route('comunidad.entrar', $item, false),
                                             ])
                                         @endif
+                                        @can('comunidad-delete')
                                         <x-button type="button" class="bg-red-600 hover:bg-red-700 text-white ml-1"
                                             wire:click="confirmarBaja({{ $item->id }})" title="{{ __('Dar de baja') }}">
                                             <i class="fa-solid fa-trash"> </i>
                                         </x-button>
+                                        @endcan
                                     @else
+                                        @can('comunidad-delete')
                                         <x-button type="button" class="bg-green-600 hover:bg-green-700 text-white"
                                             wire:click="confirmarReactivar({{ $item->id }})" title="{{ __('Reactivar') }}">
                                             <i class="fa-solid fa-arrow-rotate-left"> </i>
                                         </x-button>
+                                        @endcan
                                     @endif
                                 </td>
                             </tr>

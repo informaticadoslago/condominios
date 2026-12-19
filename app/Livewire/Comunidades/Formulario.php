@@ -65,6 +65,8 @@ class Formulario extends Component
     #[On('abrir-crear-comunidad')]
     public function crear()
     {
+        $this->authorize('comunidad-create');
+
         $this->formulario->comunidad = new Comunidad();
         $this->formulario->resetForm();
         $this->abrir = true;
@@ -73,10 +75,7 @@ class Formulario extends Component
     #[On('comunidad-editar')]
     public function editar($id)
     {
-        $comunidad = Comunidad::with('persona')->find($id);
-        if (! $comunidad) {
-            return;
-        }
+        $comunidad = $this->comunidadEditable($id)->load('persona');
 
         $this->formulario->comunidad = $comunidad;
         $this->formulario->setComunidad();
@@ -85,6 +84,12 @@ class Formulario extends Component
 
     public function guardar()
     {
+        if ($this->formulario->comunidad?->exists) {
+            $this->comunidadEditable($this->formulario->comunidad->id);
+        } else {
+            $this->authorize('comunidad-create');
+        }
+
         $validated = $this->formulario->validate();
 
         if ($this->formulario->comunidad?->exists) {
@@ -139,6 +144,12 @@ class Formulario extends Component
     {
         $cuenta = CuentaBancaria::with('titular')->find($id);
 
+        // Solo una cuenta de una comunidad que este usuario puede modificar.
+        if ($cuenta) {
+            abort_unless($cuenta->titular_type === Comunidad::class, 403);
+            $this->comunidadEditable($cuenta->titular_id);
+        }
+
         if ($cuenta && app(EnlaceContableComunidad::class)->renombrarCuentaBancaria($cuenta)) {
             $this->dispatch('toast-success', ['title' => __('Cuenta renombrada en la contabilidad')]);
         }
@@ -154,6 +165,16 @@ class Formulario extends Component
     public function cerrar()
     {
         $this->abrir = false;
+    }
+
+    /** Modificar una comunidad exige comunidad-edit y acceso a ella por los roles; si no, 403. */
+    private function comunidadEditable($id): Comunidad
+    {
+        $comunidad = auth()->user()?->comunidadConPermiso('comunidad-edit', $id);
+
+        abort_unless($comunidad, 403);
+
+        return $comunidad;
     }
 
     public function render()

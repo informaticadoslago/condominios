@@ -69,18 +69,33 @@ class Lista extends ListaComponent
         // el evento fuerza el re-render de la lista
     }
 
-    // ConBajaPorEstado ya ejecuta la baja/reactivación; aquí solo avisamos de que
-    // el menú lateral (no reactivo) necesita recargar la página para reflejarlo.
+    // Sustituyen a las de ConBajaPorEstado para exigir comunidad-delete y acceso a la
+    // comunidad. Después se avisa de que el menú lateral (no reactivo) necesita recargar
+    // la página para reflejarlo.
     #[On('ejecutarBaja')]
-    public function avisarTrasBaja($id)
+    public function ejecutarBaja($id)
     {
+        $this->comunidadPermitida('comunidad-delete', $id)->update(['estado_id' => Comunidad::ESTADO_BAJA]);
+        $this->dispatch('toast-success', ['title' => __('Registro dado de baja')]);
         $this->dispatch('comunidad-guardada');
     }
 
     #[On('ejecutarReactivar')]
-    public function avisarTrasReactivar($id)
+    public function ejecutarReactivar($id)
     {
+        $this->comunidadPermitida('comunidad-delete', $id)->update(['estado_id' => Comunidad::ESTADO_ACTIVO]);
+        $this->dispatch('toast-success', ['title' => __('Registro reactivado')]);
         $this->dispatch('comunidad-guardada');
+    }
+
+    /** La comunidad si el usuario tiene el permiso y acceso a ella por sus roles; si no, 403. */
+    private function comunidadPermitida(string $permiso, $id): Comunidad
+    {
+        $comunidad = auth()->user()?->comunidadConPermiso($permiso, $id);
+
+        abort_unless($comunidad, 403);
+
+        return $comunidad;
     }
 
     /**
@@ -93,11 +108,7 @@ class Lista extends ListaComponent
      */
     public function enlazarContabilidad($id)
     {
-        $comunidad = Comunidad::find($id);
-
-        if (! $comunidad) {
-            return;
-        }
+        $comunidad = $this->comunidadPermitida('comunidad-edit', $id);
 
         // Sin ninguna cuenta bancaria, el enlace se completa igual pero no nace ninguna
         // subcuenta de bancos: el primer asiento que la necesite (apertura o un pago) se
@@ -146,13 +157,8 @@ class Lista extends ListaComponent
                 'nombresContables.*.max'   => __('Máxima longitud 150')]
         );
 
-        $comunidad = Comunidad::find($this->comunidadAEnlazar);
-
-        if (! $comunidad) {
-            $this->cerrarNombresContables();
-
-            return;
-        }
+        // comunidadAEnlazar es una propiedad pública: se vuelve a comprobar.
+        $comunidad = $this->comunidadPermitida('comunidad-edit', $this->comunidadAEnlazar);
 
         foreach ($this->nombresContables as $cuentaId => $nombre) {
             $comunidad->cuentasBancarias()
@@ -232,7 +238,8 @@ class Lista extends ListaComponent
     {
         $search = trim($this->search ?? '');
 
-        $items = Comunidad::with('estado')
+        $items = auth()->user()->comunidadesConAcceso()
+            ->with('estado')
             ->when($search, function ($q) use ($search) {
                 $q->whereHas('persona', fn ($p) => $p
                     ->where('razon_social', 'like', "%{$search}%")

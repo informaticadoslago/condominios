@@ -168,8 +168,17 @@ class User extends Authenticatable
      */
     public function comunidadesAccesibles()
     {
+        return $this->comunidadesConAcceso()->activa()->get();
+    }
+
+    /**
+     * Consulta de las comunidades a las que dan acceso los roles de este usuario, activas
+     * o no: todas con "global-comunidad", o las de sus roles "comunidad-{id}".
+     */
+    public function comunidadesConAcceso(): \Illuminate\Database\Eloquent\Builder
+    {
         if ($this->hasRole('global-comunidad')) {
-            return Comunidad::activa()->get();
+            return Comunidad::query();
         }
 
         $ids = $this->roles()
@@ -177,7 +186,20 @@ class User extends Authenticatable
             ->pluck('name')
             ->map(fn ($nombre) => (int) str_replace('comunidad-', '', $nombre));
 
-        return Comunidad::activa()->whereIn('id', $ids)->get();
+        return Comunidad::query()->whereIn('id', $ids);
+    }
+
+    /**
+     * La comunidad $id si este usuario tiene el permiso $permiso y acceso a ella por sus
+     * roles; si no, null.
+     */
+    public function comunidadConPermiso(string $permiso, $id): ?Comunidad
+    {
+        if (! $this->can($permiso)) {
+            return null;
+        }
+
+        return $this->comunidadesConAcceso()->find((int) $id);
     }
 
     /**

@@ -12,13 +12,19 @@
             <flux:spacer />
             @php $comunidadActual = session('comunidad_actual_id') ? \App\Models\Comunidad::find(session('comunidad_actual_id')) : null; @endphp
             @if ($comunidadActual)
-                <button type="button" x-data
-                    x-on:click="Livewire.dispatch('comunidad-editar', { id: {{ $comunidadActual->id }} })"
-                    title="{{ __('Modificar comunidad') }}">
-                    <flux:badge color="blue" class="mayusculas cursor-pointer">
+                @can('comunidad-edit')
+                    <button type="button" x-data
+                        x-on:click="Livewire.dispatch('comunidad-editar', { id: {{ $comunidadActual->id }} })"
+                        title="{{ __('Modificar comunidad') }}">
+                        <flux:badge color="blue" class="mayusculas cursor-pointer">
+                            <i class="fa-solid fa-city mr-1"></i>{{ $comunidadActual->nombre }}
+                        </flux:badge>
+                    </button>
+                @else
+                    <flux:badge color="blue" class="mayusculas">
                         <i class="fa-solid fa-city mr-1"></i>{{ $comunidadActual->nombre }}
                     </flux:badge>
-                </button>
+                @endcan
                 <flux:button href="{{ route('comunidad.salir') }}" icon="x-mark" variant="subtle"
                     title="{{ __('Salir de la comunidad') }}" aria-label="{{ __('Salir de la comunidad') }}" />
             @endif

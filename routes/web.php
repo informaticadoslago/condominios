@@ -202,7 +202,12 @@ Route::middleware([
             ->name('comunidades.importar');
     });
 
-    Route::get('/comunidades', ComunidadesLista::class)->name('comunidades.index');
+    // Los mismos permisos que el menú lateral: el grupo «Gestión administrativa» y su
+    // entrada «Comunidades».
+    Route::get('/comunidades', ComunidadesLista::class)
+        ->can('gestion-comunidad')
+        ->can('comunidad-list')
+        ->name('comunidades.index');
 
     // Rutas de una comunidad: exigen comunidad activa en sesión y acceso a ella.
     Route::middleware('comunidad.activa')->group(function () {
