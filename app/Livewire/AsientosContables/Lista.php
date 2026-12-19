@@ -59,7 +59,7 @@ class Lista extends ListaComponent
     {
         abort_unless(auth()->user()->can('asiento-contable-edit'), 403);
 
-        $asiento = AsientoContable::findOrFail($id);
+        $asiento = $this->asientoDeLaEmpresa($id);
 
         // Solo asientos dados de alta directamente en Contabilidad: los que vienen de
         // gestión (referencia_tipo relleno) no se tocan desde aquí.
@@ -87,7 +87,7 @@ class Lista extends ListaComponent
     {
         abort_unless(auth()->user()->can('asiento-contable-edit'), 403);
 
-        $asiento = AsientoContable::findOrFail($id);
+        $asiento = $this->asientoDeLaEmpresa($id);
 
         if ($asiento->referencia_tipo !== null) {
             return;
@@ -109,7 +109,7 @@ class Lista extends ListaComponent
     {
         abort_unless(auth()->user()->can('asiento-contable-delete'), 403);
 
-        $asiento = AsientoContable::findOrFail($id);
+        $asiento = $this->asientoDeLaEmpresa($id);
 
         // Solo asientos dados de alta directamente en Contabilidad: los que vienen de
         // gestión (referencia_tipo relleno) se borran desde gestión.
@@ -137,9 +137,15 @@ class Lista extends ListaComponent
     {
         abort_unless(auth()->user()->can('asiento-contable-delete'), 403);
 
-        $asiento = AsientoContable::findOrFail($id);
+        $asiento = $this->asientoDeLaEmpresa($id);
 
         if ($asiento->referencia_tipo !== null) {
+            return;
+        }
+
+        if ($asiento->ejercicioContable->cerrado) {
+            $this->dispatch('toast-error', ['title' => __('El ejercicio está cerrado: no se puede borrar el asiento.')]);
+
             return;
         }
 
@@ -149,6 +155,18 @@ class Lista extends ListaComponent
         });
 
         $this->dispatch('toast-success', ['title' => __('Asiento borrado')]);
+    }
+
+    /** El asiento, solo si es de la empresa contable activa; si no, 403. */
+    private function asientoDeLaEmpresa(int $id): AsientoContable
+    {
+        $asiento = AsientoContable::with('ejercicioContable')
+            ->whereHas('ejercicioContable', fn ($q) => $q->where('empresa_contable_id', $this->empresaContableActual()?->id ?? 0))
+            ->find($id);
+
+        abort_unless($asiento, 403);
+
+        return $asiento;
     }
 
     /**

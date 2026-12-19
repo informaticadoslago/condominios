@@ -157,10 +157,9 @@ class PropietariosStep extends CrearInmuebleStep
 
     public function seleccionarPersona($id)
     {
-        $persona = PersonaComunidad::find($id);
-        if (! $persona) {
-            return;
-        }
+        // Solo una persona de la comunidad activa: el id llega del navegador.
+        $persona = PersonaComunidad::where('comunidad_id', session('comunidad_actual_id'))->find($id);
+        abort_unless($persona, 403);
         $this->persona_id        = $persona->id;
         $this->personaNombre     = ($persona->documento_identificativo ?? '').' — '.$persona->nombreCompleto;
         $this->personaBusqueda   = '';

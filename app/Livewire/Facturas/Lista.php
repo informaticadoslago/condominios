@@ -132,8 +132,9 @@ class Lista extends ListaComponent
      */
     public function corregirCampo($facturaId, $tipoCampo)
     {
-        $factura = FacturaProveedor::with(['documento', 'proveedor.persona'])->find($facturaId);
-        if (! $factura || ! $factura->documento) {
+        $factura = FacturaProveedor::with(['documento', 'proveedor.persona'])->deComunidad(session('comunidad_actual_id'))->find($facturaId);
+        abort_unless($factura, 403);
+        if (! $factura->documento) {
             return;
         }
 
@@ -167,10 +168,8 @@ class Lista extends ListaComponent
         }
         $this->facturaEnCorreccion = null;
 
-        $factura = FacturaProveedor::find($indice);
-        if (! $factura) {
-            return;
-        }
+        $factura = FacturaProveedor::deComunidad(session('comunidad_actual_id'))->find($indice);
+        abort_unless($factura, 403);
 
         $alta = new AltaProveedorDesdeFactura();
 

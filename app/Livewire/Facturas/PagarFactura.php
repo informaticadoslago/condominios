@@ -31,10 +31,8 @@ class PagarFactura extends Component
     #[On('abrir-pagar-factura')]
     public function abrir($id)
     {
-        $factura = FacturaProveedor::with('proveedor.persona')->find($id);
-        if (! $factura) {
-            return;
-        }
+        $factura = FacturaProveedor::with('proveedor.persona')->deComunidad(session('comunidad_actual_id'))->find($id);
+        abort_unless($factura, 403);
 
         $this->facturaId = $factura->id;
         $this->proveedor = $factura->proveedor?->persona?->razon_social
@@ -49,6 +47,11 @@ class PagarFactura extends Component
 
     public function guardar(RegistrarPagoFactura $pagos)
     {
+        // facturaId es una propiedad pública: se vuelve a comprobar la comunidad, antes
+        // que nada.
+        $factura = FacturaProveedor::with('proveedor.persona.comunidad')->deComunidad(session('comunidad_actual_id'))->find($this->facturaId);
+        abort_unless($factura, 403);
+
         $this->validate([
             'fecha'   => ['required', 'date'],
             'importe' => ['required', 'numeric', 'min:0.01', 'max:'.$this->pendiente],
@@ -56,11 +59,6 @@ class PagarFactura extends Component
             'fecha'   => __('fecha'),
             'importe' => __('importe'),
         ]);
-
-        $factura = FacturaProveedor::with('proveedor.persona.comunidad')->find($this->facturaId);
-        if (! $factura) {
-            return;
-        }
 
         if ($motivo = $pagos->motivoNoPagable($factura, $this->fecha)) {
             $this->dispatch('toast-error', ['title' => $motivo]);

@@ -7,6 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 /** Nº de factura/fecha/importe de un documento (tipo Factura) ya adjuntado a un proveedor. */
 class FacturaProveedor extends Model
 {
+    /** Facturas de los proveedores de esa comunidad. */
+    public function scopeDeComunidad($query, $comunidadId)
+    {
+        return $query->whereHas('proveedor.persona', fn ($p) => $p->where('comunidad_id', $comunidadId));
+    }
+
     protected $table = 'facturas_proveedores';
 
     protected $fillable = [

@@ -64,11 +64,9 @@ class Lista extends ListaComponent
     #[On('ejecutarBorrarHorario')]
     public function borrar(int $id, HorarioEliminador $eliminador): void
     {
-        $horario = Horario::find($id);
-
-        if (! $horario) {
-            return;
-        }
+        // Solo un horario al que dan acceso los roles del usuario.
+        $horario = auth()->user()->horariosAccesibles()->firstWhere('id', $id);
+        abort_unless($horario, 403);
 
         $eliminador->eliminar($horario);
 

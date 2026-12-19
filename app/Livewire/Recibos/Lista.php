@@ -337,6 +337,14 @@ class Lista extends ListaComponent
     /** Cobra el pendiente completo de cada recibo; los ya pagados se quedan como están. */
     public function cobrar(RegistrarCobro $registrarCobro): void
     {
+        // cobroIds es una propiedad pública: todos tienen que ser recibos de la comunidad
+        // activa.
+        $ids = array_values(array_unique(array_map('intval', $this->cobroIds)));
+        $deLaComunidad = Recibo::whereIn('id', $ids)
+            ->whereHas('inmueble', fn ($i) => $i->where('comunidad_id', session('comunidad_actual_id')))
+            ->count();
+        abort_unless($deLaComunidad === count($ids), 403);
+
         $this->validate([
             'cobroFecha'         => ['required', 'date'],
             'cobroFormaDePagoId' => ['required', 'exists:formas_de_pago,id'],

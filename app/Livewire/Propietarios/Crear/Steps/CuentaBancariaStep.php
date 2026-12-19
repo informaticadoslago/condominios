@@ -129,10 +129,9 @@ class CuentaBancariaStep extends CrearPropietarioStep
 
     public function seleccionarTitular($id)
     {
-        $persona = PersonaComunidad::find($id);
-        if (! $persona) {
-            return;
-        }
+        // Solo una persona de la comunidad activa: el id llega del navegador.
+        $persona = PersonaComunidad::where('comunidad_id', session('comunidad_actual_id'))->find($id);
+        abort_unless($persona, 403);
 
         $this->persona_comunidad_id_titular = $persona->id;
         $this->titularNombreMostrado = ($persona->documento_identificativo ?? '').' — '.$persona->nombreCompleto;
