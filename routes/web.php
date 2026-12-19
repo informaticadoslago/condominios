@@ -165,12 +165,17 @@ Route::middleware([
     // Rutas de Administración del Sistema
     Route::prefix('administracion-sistema')->name('sysadmin.')->group(function () {
         Route::get('/personas', PersonasLista::class)
-            ->name('personas.index'); // ->can('sistema-personas-listar')
+            ->can('menu-administracion-sistema')
+            ->can('persona-list')
+            ->name('personas.index');
         // Route::get('/personas/{persona}/modificar', PersonasEditar::class)
         //     ->name('personas.edit'); // ->can('sistema-personas-editar')
 
         // Añade aquí las demás rutas cuando las tengas:
-        Route::get('/empresa', EmpresaEditar::class)->name('empresa.edit');
+        Route::get('/empresa', EmpresaEditar::class)
+            ->can('menu-administracion-sistema')
+            ->can('empresa-edit')
+            ->name('empresa.edit');
         Route::get('/usuarios', UsuariosLista::class)
             ->can('user-list')
             ->name('usuarios.index');
@@ -189,8 +194,12 @@ Route::middleware([
         Route::get('/pruebas-correo', PruebasCorreoFormulario::class)
             ->can('correo-prueba-enviar')
             ->name('pruebas-correo.index');
-        Route::get('/jobs', JobsLista::class)->name('jobs.index');
+        Route::get('/jobs', JobsLista::class)
+            ->can('menu-administracion-sistema')
+            ->can('job-list')
+            ->name('jobs.index');
         Route::get('/backups', BackupsLista::class)
+            ->can('menu-administracion-sistema')
             ->can('backup-list')
             ->name('backups.index');
         Route::get('/backups/{fichero}/descargar', BackupDescargaController::class)
@@ -199,6 +208,7 @@ Route::middleware([
             ->name('backups.download');
         Route::get('/comunidades/importar', ComunidadesImportar::class)
             ->can('menu-administracion-sistema')
+            ->can('comunidad-importar')
             ->name('comunidades.importar');
     });
 
@@ -255,13 +265,17 @@ Route::middleware([
     });
 
     // Gestión contable: módulo independiente de comunidades (empresas por CIF).
-    Route::get('/empresas-contables', EmpresasContablesLista::class)->name('empresas-contables.index');
+    Route::get('/empresas-contables', EmpresasContablesLista::class)
+        ->can('gestion-contable')->can('empresa-contable-list')
+        ->name('empresas-contables.index');
     Route::get('/empresa-contable/{empresaContable}/entrar', [EmpresaContableContextoController::class, 'entrar'])->name('empresa-contable.entrar');
     Route::get('/empresa-contable/salir', [EmpresaContableContextoController::class, 'salir'])->name('empresa-contable.salir');
 
     // Cuentas contables: las cuentas maestras (empresa_contable_id nulo), sin
     // asignar a ninguna empresa todavía. No exige empresa contable activa.
-    Route::get('/cuentas-contables', CuentasContablesLista::class)->name('cuentas-contables.index');
+    Route::get('/cuentas-contables', CuentasContablesLista::class)
+        ->can('gestion-contable')->can('cuenta-contable-list')
+        ->name('cuentas-contables.index');
 
     Route::middleware('empresa-contable.activa')->group(function () {
         Route::get('/dashboard-contable', function () {
@@ -281,22 +295,36 @@ Route::middleware([
     });
 
     // Maestros
-    Route::get('/entidades-bancarias', EntidadesBancariasLista::class)->name('entidades-bancarias.index');
-    Route::get('/formas-de-pago', FormasDePagoLista::class)->name('formas-de-pago.index');
-    Route::get('/paises', PaisesLista::class)->name('paises.index');
-    Route::get('/periodicidades', PeriodicidadesLista::class)->name('periodicidades.index');
+    // Maestros: el permiso del grupo del menú y el de cada opción.
+    Route::get('/entidades-bancarias', EntidadesBancariasLista::class)
+        ->can('menu-maestros')->can('entidad-bancaria-list')->name('entidades-bancarias.index');
+    Route::get('/formas-de-pago', FormasDePagoLista::class)
+        ->can('menu-maestros')->can('forma-pago-list')->name('formas-de-pago.index');
+    Route::get('/paises', PaisesLista::class)
+        ->can('menu-maestros')->can('pais-list')->name('paises.index');
+    Route::get('/periodicidades', PeriodicidadesLista::class)
+        ->can('menu-maestros')->can('periodicidad-pago-list')->name('periodicidades.index');
 
     // Gestión horaria
-    Route::get('/horarios', HorariosLista::class)->name('horarios.index');
+    Route::get('/horarios', HorariosLista::class)
+        ->can('gestion-horaria')->can('horario-list')
+        ->name('horarios.index');
 
     // Catálogos simples (mismo par Lista/Formulario, ver config/catalogos.php)
-    Route::get('/catalogos/tipo-ocupaciones', CatalogosLista::class)->defaults('clave', 'tipo-ocupaciones')->name('catalogos.tipo-ocupaciones');
-    Route::get('/catalogos/tipo-inmuebles', CatalogosLista::class)->defaults('clave', 'tipo-inmuebles')->name('catalogos.tipo-inmuebles');
-    Route::get('/catalogos/tipo-cuenta-contables', CatalogosLista::class)->defaults('clave', 'tipo-cuenta-contables')->name('catalogos.tipo-cuenta-contables');
-    Route::get('/catalogos/tipo-estado-presupuestos', CatalogosLista::class)->defaults('clave', 'tipo-estado-presupuestos')->name('catalogos.tipo-estado-presupuestos');
-    Route::get('/catalogos/tipo-directivo-comunidades', CatalogosLista::class)->defaults('clave', 'tipo-directivo-comunidades')->name('catalogos.tipo-directivo-comunidades');
-    Route::get('/catalogos/tipo-horarios', CatalogosLista::class)->defaults('clave', 'tipo-horarios')->name('catalogos.tipo-horarios');
-    Route::get('/catalogos/tipo-eventos', CatalogosLista::class)->defaults('clave', 'tipo-eventos')->name('catalogos.tipo-eventos');
+    Route::get('/catalogos/tipo-ocupaciones', CatalogosLista::class)->defaults('clave', 'tipo-ocupaciones')
+        ->can('menu-maestros')->can('tipo-ocupacion-list')->name('catalogos.tipo-ocupaciones');
+    Route::get('/catalogos/tipo-inmuebles', CatalogosLista::class)->defaults('clave', 'tipo-inmuebles')
+        ->can('menu-maestros')->can('tipo-inmueble-list')->name('catalogos.tipo-inmuebles');
+    Route::get('/catalogos/tipo-cuenta-contables', CatalogosLista::class)->defaults('clave', 'tipo-cuenta-contables')
+        ->can('menu-maestros')->can('tipo-cuenta-contable-list')->name('catalogos.tipo-cuenta-contables');
+    Route::get('/catalogos/tipo-estado-presupuestos', CatalogosLista::class)->defaults('clave', 'tipo-estado-presupuestos')
+        ->can('menu-maestros')->can('estado-presupuesto-list')->name('catalogos.tipo-estado-presupuestos');
+    Route::get('/catalogos/tipo-directivo-comunidades', CatalogosLista::class)->defaults('clave', 'tipo-directivo-comunidades')
+        ->can('menu-maestros')->can('tipo-directivo-list')->name('catalogos.tipo-directivo-comunidades');
+    Route::get('/catalogos/tipo-horarios', CatalogosLista::class)->defaults('clave', 'tipo-horarios')
+        ->can('menu-maestros')->can('tipo-horario-list')->name('catalogos.tipo-horarios');
+    Route::get('/catalogos/tipo-eventos', CatalogosLista::class)->defaults('clave', 'tipo-eventos')
+        ->can('gestion-horaria')->can('tipo-evento-list')->name('catalogos.tipo-eventos');
 
 });
 

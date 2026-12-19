@@ -61,8 +61,12 @@ class ComunidadImportarTest extends TestCase
             'password' => bcrypt('secreto'),
         ]);
 
+        // Los usuarios llevan roles, no permisos sueltos.
         if ($conPermiso) {
-            $user->givePermissionTo('menu-administracion-sistema');
+            $user->assignRole(
+                Role::firstOrCreate(['name' => 'prueba-administracion-sistema', 'guard_name' => 'web'])
+                    ->givePermissionTo('menu-administracion-sistema')
+            );
         }
 
         return $user;

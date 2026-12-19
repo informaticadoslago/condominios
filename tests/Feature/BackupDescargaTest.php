@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
@@ -37,8 +38,11 @@ class BackupDescargaTest extends TestCase
             'password' => bcrypt('secreto'),
         ]);
 
+        // Los usuarios llevan roles, no permisos sueltos: un rol de prueba con ellos.
         if ($permisos !== []) {
-            $user->givePermissionTo($permisos);
+            $user->assignRole(
+                Role::firstOrCreate(['name' => 'prueba-'.$login, 'guard_name' => 'web'])->givePermissionTo($permisos)
+            );
         }
 
         return $user;

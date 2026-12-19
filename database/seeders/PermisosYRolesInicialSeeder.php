@@ -150,9 +150,41 @@ class PermisosYRolesInicialSeeder extends Seeder
             'menu-administracion-sistema',
             'menu-maestros',
             'puede-impersonate',
+            // Opciones del menú lateral (sin rol: hasta que se den, solo el super-admin).
+            'gestion-horaria',
+            'horario-list',
+            'tipo-evento-list',
+            'entidad-bancaria-list',
+            'forma-pago-list',
+            'pais-list',
+            'periodicidad-pago-list',
+            'tipo-ocupacion-list',
+            'tipo-inmueble-list',
+            'tipo-cuenta-contable-list',
+            'estado-presupuesto-list',
+            'tipo-directivo-list',
+            'tipo-horario-list',
+            'empresa-edit',
+            'job-list',
+            'comunidad-importar',
         ];
 
         $this->crearpermisos($permisos_noadmin);
+
+        // Maestros: un rol con todos sus permisos.
+        $this->asignarPermisos('maestros-administrador', [
+            'menu-maestros',
+            'entidad-bancaria-list',
+            'forma-pago-list',
+            'pais-list',
+            'periodicidad-pago-list',
+            'tipo-ocupacion-list',
+            'tipo-inmueble-list',
+            'tipo-cuenta-contable-list',
+            'estado-presupuesto-list',
+            'tipo-directivo-list',
+            'tipo-horario-list',
+        ], true);
 
         // Roles puerta de entrada: quien tenga cada uno accede a TODAS las comunidades,
         // empresas contables u horarios de ese apartado respectivamente, sin permisos
