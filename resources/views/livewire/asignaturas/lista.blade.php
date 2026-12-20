@@ -92,34 +92,46 @@
                                     @endswitch
                                 @endforeach
                                 <td class="px-4 whitespace-nowrap">
+                                    {{-- A la vista quedan los botones de clase y el resto va al menú de los
+                                         tres puntos, para que la fila no crezca con cada opción nueva. --}}
                                     @if ($conAlumnos)
-                                        <a href="{{ route('asignaturas.alumnos', $item->id) }}" wire:navigate
-                                            id="btn-alumnos-asignatura-{{ $item->id }}" title="{{ __('Alumnos') }}"
-                                            class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
-                                            <i class="fa-solid fa-users"> </i>
-                                        </a>
                                         <a href="{{ route('asignaturas.pruebas', $item->id) }}" wire:navigate
                                             id="btn-pruebas-asignatura-{{ $item->id }}" title="{{ __('Pruebas evaluables') }}"
                                             class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
                                             <i class="fa-solid fa-clipboard-check"> </i>
                                         </a>
                                     @endif
-                                    <x-button type="button" class="btn-editar" id="btn-editar-asignatura-{{ $item->id }}"
-                                        wire:click="$dispatch('asignatura-editar', {id: {{ $item->id }}})"
-                                        title="{{ __('Modificar') }}">
-                                        <i class="fa-solid fa-pen"> </i>
-                                    </x-button>
-                                    @if ($item->estado_id == \App\Models\Asignatura::ESTADO_ACTIVO)
-                                        <x-button type="button" class="bg-red-600 hover:bg-red-700 text-white ml-1"
-                                            wire:click="confirmarBaja({{ $item->id }})" title="{{ __('Dar de baja') }}">
-                                            <i class="fa-solid fa-ban"> </i>
-                                        </x-button>
-                                    @else
-                                        <x-button type="button" class="bg-green-600 hover:bg-green-700 text-white ml-1"
-                                            wire:click="confirmarReactivar({{ $item->id }})" title="{{ __('Reactivar') }}">
-                                            <i class="fa-solid fa-arrow-rotate-left"> </i>
-                                        </x-button>
-                                    @endif
+                                    <span class="inline-block align-middle">
+                                        <x-dropdown align="right" width="48">
+                                            <x-slot name="trigger">
+                                                <button type="button" id="btn-menu-asignatura-{{ $item->id }}" title="{{ __('Más opciones') }}"
+                                                    class="p-2 rounded-lg text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-800/5 dark:hover:bg-white/10">
+                                                    <i class="fa-solid fa-ellipsis-vertical"></i>
+                                                </button>
+                                            </x-slot>
+                                            <x-slot name="content">
+                                                @if ($conAlumnos)
+                                                    <x-dropdown-link href="{{ route('asignaturas.alumnos', $item->id) }}" wire:navigate
+                                                        id="btn-alumnos-asignatura-{{ $item->id }}">
+                                                        <i class="fa-solid fa-users mr-1"></i>{{ __('Alumnos') }}
+                                                    </x-dropdown-link>
+                                                @endif
+                                                <x-dropdown-link href="#" id="btn-editar-asignatura-{{ $item->id }}"
+                                                    wire:click="$dispatch('asignatura-editar', {id: {{ $item->id }}})">
+                                                    <i class="fa-solid fa-pen mr-1"></i>{{ __('Modificar') }}
+                                                </x-dropdown-link>
+                                                @if ($item->estado_id == \App\Models\Asignatura::ESTADO_ACTIVO)
+                                                    <x-dropdown-link href="#" wire:click="confirmarBaja({{ $item->id }})">
+                                                        <i class="fa-solid fa-ban mr-1"></i>{{ __('Dar de baja') }}
+                                                    </x-dropdown-link>
+                                                @else
+                                                    <x-dropdown-link href="#" wire:click="confirmarReactivar({{ $item->id }})">
+                                                        <i class="fa-solid fa-arrow-rotate-left mr-1"></i>{{ __('Reactivar') }}
+                                                    </x-dropdown-link>
+                                                @endif
+                                            </x-slot>
+                                        </x-dropdown>
+                                    </span>
                                 </td>
                             </tr>
                         @endforeach
