@@ -58,6 +58,18 @@ class Asignatura extends Model
         return $this->hasMany(Prueba::class);
     }
 
+    /** Lo previsto y lo realizado en cada día de clase (solo en horarios de profesor). */
+    public function agendaDias()
+    {
+        return $this->hasMany(AgendaDia::class);
+    }
+
+    /** Sus unidades didácticas, en orden (solo en horarios de profesor). */
+    public function unidadesDidacticas()
+    {
+        return $this->hasMany(UnidadDidactica::class)->orderBy('numero');
+    }
+
     /**
      * Paleta fija de tonos suaves para pintar cada asignatura en la rejilla (pantalla y
      * PDF) sin tener que guardar un color: el mismo id siempre cae en el mismo tono.

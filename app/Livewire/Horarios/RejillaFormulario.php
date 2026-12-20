@@ -12,6 +12,7 @@ use App\Support\DiaSemana;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -19,6 +20,7 @@ class RejillaFormulario extends Component
 {
     public bool $abrir = false;
 
+    #[Locked]
     public int $horarioId;
 
     /** [dia_semana => ['nombre' => .., 'num_sesiones' => n, 'slots' => calcularSlots()]], solo días con clase. */
@@ -170,6 +172,8 @@ class RejillaFormulario extends Component
      */
     public function guardarAviso(): void
     {
+        $this->comprobarHorario();
+
         $opciones = Rule::in(array_keys(HorarioSesionAviso::opciones()));
 
         $this->validate(
@@ -223,6 +227,21 @@ class RejillaFormulario extends Component
 
     public function guardar()
     {
+        $this->comprobarHorario();
+
+        // Solo asignaturas de este horario en los huecos: el navegador puede mandar otras.
+        $propias = Asignatura::where('horario_id', $this->horarioId)->pluck('id')->all();
+
+        foreach ($this->asignaciones as $sesiones) {
+            foreach ((array) $sesiones as $asignaturaId) {
+                if ($asignaturaId !== '' && $asignaturaId !== null && ! in_array((int) $asignaturaId, $propias, true)) {
+                    $this->dispatch('toast-error', ['title' => __('Hay una asignatura que no es de este horario.')]);
+
+                    return;
+                }
+            }
+        }
+
         $horario = Horario::with(['jornadas.recreos', 'sesiones'])->find($this->horarioId);
         $this->esDeProfesor = $horario->esDeProfesor();
         $colocacion = $this->esDeProfesor ? new ColocacionSesiones($horario) : null;
@@ -293,6 +312,16 @@ class RejillaFormulario extends Component
         $this->dispatch('toast-success', ['title' => __('Horario guardado')]);
         $this->dispatch('rejilla-guardada');
         $this->cerrar();
+    }
+
+
+    /**
+     * El horario del formulario tiene que ser el abierto: puede haberse cambiado de horario
+     * en otra pestaña con este formulario aún abierto.
+     */
+    private function comprobarHorario(): void
+    {
+        abort_unless(isset($this->horarioId) && $this->horarioId === (int) session('horario_actual_id'), 404);
     }
 
     public function cerrar()

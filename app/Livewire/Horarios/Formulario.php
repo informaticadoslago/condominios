@@ -60,7 +60,8 @@ class Formulario extends Component
     #[On('horario-editar')]
     public function editar($id)
     {
-        $item = Horario::find($id);
+        // Solo los horarios a los que tiene acceso (como la papelera de la lista).
+        $item = auth()->user()->horariosAccesibles()->firstWhere('id', (int) $id);
         if (! $item) {
             return;
         }
@@ -73,6 +74,11 @@ class Formulario extends Component
 
     public function guardar()
     {
+        // El id lo manda el navegador: tiene que ser de un horario al que tiene acceso.
+        if ($this->itemId && ! auth()->user()->horariosAccesibles()->contains('id', $this->itemId)) {
+            return;
+        }
+
         $data = $this->validate();
 
         if ($this->itemId) {

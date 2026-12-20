@@ -92,13 +92,23 @@
                                     @endswitch
                                 @endforeach
                                 <td class="px-4 whitespace-nowrap">
-                                    {{-- A la vista quedan los botones de clase y el resto va al menú de los
-                                         tres puntos, para que la fila no crezca con cada opción nueva. --}}
+                                    {{-- Seis botones por fila eran demasiados: a la vista quedan los de clase
+                                         (pruebas, unidades, agenda) y el resto va al menú de los tres puntos. --}}
                                     @if ($conAlumnos)
                                         <a href="{{ route('asignaturas.pruebas', $item->id) }}" wire:navigate
                                             id="btn-pruebas-asignatura-{{ $item->id }}" title="{{ __('Pruebas evaluables') }}"
                                             class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
                                             <i class="fa-solid fa-clipboard-check"> </i>
+                                        </a>
+                                        <a href="{{ route('asignaturas.unidades', $item->id) }}" wire:navigate
+                                            id="btn-unidades-asignatura-{{ $item->id }}" title="{{ __('Unidades didácticas') }}"
+                                            class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
+                                            <i class="fa-solid fa-layer-group"> </i>
+                                        </a>
+                                        <a href="{{ route('asignaturas.agenda', $item->id) }}" wire:navigate
+                                            id="btn-agenda-asignatura-{{ $item->id }}" title="{{ __('Agenda') }}"
+                                            class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
+                                            <i class="fa-solid fa-book-open"> </i>
                                         </a>
                                     @endif
                                     <span class="inline-block align-middle">

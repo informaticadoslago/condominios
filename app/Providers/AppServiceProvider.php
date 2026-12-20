@@ -11,6 +11,7 @@ use Illuminate\Support\ServiceProvider;
 use Lab404\Impersonate\Events\LeaveImpersonation;
 use Lab404\Impersonate\Events\TakeImpersonation;
 use Lab404\Impersonate\Services\ImpersonateManager;
+use Livewire\Livewire;
 use Symfony\Component\Mime\Address;
 
 class AppServiceProvider extends ServiceProvider
@@ -44,6 +45,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Livewire solo vuelve a pasar por los middleware de su lista en cada acción de una
+        // pantalla ya abierta; los demás, solo al cargar la página. Con esto, quien pierde el
+        // acceso al horario abierto ya no puede seguir guardando desde una pantalla abierta.
+        Livewire::addPersistentMiddleware([
+            \App\Http\Middleware\HorarioActivoValido::class,
+        ]);
+
         Gate::before(function ($user, $ability) {
             return $user->isSuperadmin() ? true : null;
         });

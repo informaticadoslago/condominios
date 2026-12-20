@@ -3,6 +3,7 @@
 namespace App\Services\Horarios;
 
 use App\Models\AccesoDirecto;
+use App\Models\AgendaDia;
 use App\Models\Alumno;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
@@ -17,6 +18,7 @@ use App\Models\Prueba;
 use App\Models\PruebaAlumno;
 use App\Models\PruebaHojaMoodle;
 use App\Models\PruebaNota;
+use App\Models\UnidadDidactica;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 
@@ -33,6 +35,8 @@ use Spatie\Permission\Models\Role;
  * sola (nada tiene un FK RESTRICT hacia ella). Los apuntes de alumnos (asignatura_alumnos)
  * son RESTRICT hacia asignaturas y hacia alumnos, así que van los primeros, y detrás los
  * alumnos del horario. Las evaluaciones son RESTRICT hacia cursos: se borran antes que ellos.
+ * La agenda (agenda_dias) es RESTRICT hacia asignaturas y hacia unidades_didacticas, y estas
+ * hacia asignaturas: primero la agenda, luego las UD y después las asignaturas.
  */
 class HorarioEliminador
 {
@@ -59,6 +63,8 @@ class HorarioEliminador
             $pruebas->delete();
             EvaluacionNota::whereIn('asignatura_alumno_id', AsignaturaAlumno::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))->delete();
             AsignaturaAlumno::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->delete();
+            AgendaDia::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->delete();
+            UnidadDidactica::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->delete();
             Alumno::where('horario_id', $horario->id)->delete();
             Asignatura::where('horario_id', $horario->id)->delete();
             Modulo::where('horario_id', $horario->id)->delete();

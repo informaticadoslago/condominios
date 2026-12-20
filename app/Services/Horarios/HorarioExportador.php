@@ -2,12 +2,14 @@
 
 namespace App\Services\Horarios;
 
+use App\Models\AgendaDia;
 use App\Models\Alumno;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
 use App\Models\Curso;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionNota;
+use App\Models\Evento;
 use App\Models\Horario;
 use App\Models\HorarioSesion;
 use App\Models\Jornada;
@@ -17,6 +19,8 @@ use App\Models\Prueba;
 use App\Models\PruebaAlumno;
 use App\Models\PruebaHojaMoodle;
 use App\Models\PruebaNota;
+use App\Models\TipoEvento;
+use App\Models\UnidadDidactica;
 use App\Services\Exportacion\ExportadorZip;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -26,7 +30,9 @@ use Illuminate\Support\Str;
  * (jornadas y sus recreos, módulos, asignaturas, las sesiones que las asignan a cada día/hueco,
  * los alumnos con sus apuntes en cada asignatura, los cursos con sus evaluaciones, las pruebas
  * evaluables con sus notas, los comentarios y números de Moodle de cada alumno en ellas, la
- * hoja de Moodle importada en cada una, y las notas de evaluación retocadas a mano) a un .zip en el disco
+ * hoja de Moodle importada en cada una, las notas de evaluación retocadas a mano, las unidades
+ * didácticas y la agenda de cada asignatura, y los eventos del calendario con sus tipos) a un
+ * .zip en el disco
  * 'coms'. Horario no tiene FK a Comunidad ni a la contabilidad, así que no hay
  * ningún enlace con otro módulo que resolver.
  *
@@ -91,6 +97,18 @@ class HorarioExportador extends ExportadorZip
             'evaluacion_notas' => EvaluacionNota::whereIn('asignatura_alumno_id', AsignaturaAlumno::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))->select('id'))
                 ->orderBy('id')
                 ->get(),
+            'unidades_didacticas' => UnidadDidactica::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))
+                ->orderBy('id')
+                ->get(),
+            'agenda_dias'      => AgendaDia::whereIn('asignatura_id', Asignatura::where('horario_id', $horario->id)->select('id'))
+                ->orderBy('id')
+                ->get(),
+            // Los tipos son una lista común de la base de datos, no del horario: van solo los que
+            // usan sus eventos, con su descripción, para buscarlos por ella al importar.
+            'tipo_eventos'     => TipoEvento::whereIn('id', Evento::where('horario_id', $horario->id)->select('tipo_evento_id'))
+                ->orderBy('id')
+                ->get(['id', 'descripcion']),
+            'eventos'          => Evento::where('horario_id', $horario->id)->orderBy('id')->get(),
         ];
     }
 
@@ -137,6 +155,11 @@ class HorarioExportador extends ExportadorZip
         13. `prueba_evaluable_alumnos` (referencia `pruebas_evaluables` y `asignatura_alumnos`)
         14. `prueba_evaluable_hojas_moodle` (referencia `pruebas_evaluables`)
         15. `evaluacion_notas` (referencia `evaluaciones` y `asignatura_alumnos`)
+        16. `unidades_didacticas` (referencia `asignaturas`)
+        17. `agenda_dias` (referencia `asignaturas` y, en `unidad_didactica_id`, `unidades_didacticas`)
+        18. `tipo_eventos` (solo los que usan los eventos; no son del horario: en el destino se
+            busca cada uno por su `descripcion` y, si no está, se crea)
+        19. `eventos` (referencia `horarios`, `tipo_eventos` y, si tiene, `asignaturas`)
 
         ## NO incluido en la exportación
 

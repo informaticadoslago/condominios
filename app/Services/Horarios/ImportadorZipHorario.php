@@ -4,6 +4,7 @@ namespace App\Services\Horarios;
 
 use App\Models\Horario;
 use App\Models\Jornada;
+use App\Models\TipoEvento;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -20,7 +21,7 @@ use ZipArchive;
 class ImportadorZipHorario
 {
     /** De la raíz hacia las hojas: cada tabla puede depender de las anteriores. */
-    private const ORDEN_TABLAS = ['horarios', 'modulos', 'asignaturas', 'jornadas', 'jornada_recreos', 'horario_sesiones', 'alumnos', 'asignatura_alumnos', 'cursos', 'evaluaciones', 'pruebas_evaluables', 'prueba_evaluable_notas', 'prueba_evaluable_alumnos', 'prueba_evaluable_hojas_moodle', 'evaluacion_notas'];
+    private const ORDEN_TABLAS = ['horarios', 'modulos', 'asignaturas', 'jornadas', 'jornada_recreos', 'horario_sesiones', 'alumnos', 'asignatura_alumnos', 'cursos', 'evaluaciones', 'pruebas_evaluables', 'prueba_evaluable_notas', 'prueba_evaluable_alumnos', 'prueba_evaluable_hojas_moodle', 'evaluacion_notas', 'unidades_didacticas', 'agenda_dias', 'tipo_eventos', 'eventos'];
 
     public function importar(string $rutaTemporal, ?string $nombreFichero = null): void
     {
@@ -91,6 +92,14 @@ class ImportadorZipHorario
 
                                 $idOriginal = isset($datosOriginales['id']) ? (int) $datosOriginales['id'] : null;
                                 unset($datos['id']);
+
+                                // Los tipos de evento no son del horario: no se insertan, se busca el
+                                // del mismo nombre en esta base de datos (o se crea).
+                                if ($tabla === 'tipo_eventos') {
+                                    $mapaIds['tipo_eventos'][$idOriginal] = $this->tipoEvento((string) ($datos['descripcion'] ?? ''));
+
+                                    continue;
+                                }
 
                                 // Una parte puede venir antes que la prueba que la lleva dentro, y una
                                 // repesca antes que lo que repesca: se inserta sin ellas y se enlaza
@@ -225,6 +234,24 @@ class ImportadorZipHorario
                 $this->remapearColumna($datos, 'evaluacion_id', 'evaluaciones', $mapaIds);
                 $this->remapearColumna($datos, 'asignatura_alumno_id', 'asignatura_alumnos', $mapaIds);
                 break;
+
+            case 'unidades_didacticas':
+                $this->remapearColumna($datos, 'asignatura_id', 'asignaturas', $mapaIds);
+                break;
+
+            case 'eventos':
+                // asignatura_id es nulo en los que no son de una asignatura (juntas, claustros...).
+                $this->remapearColumna($datos, 'horario_id', 'horarios', $mapaIds);
+                $this->remapearColumna($datos, 'asignatura_id', 'asignaturas', $mapaIds);
+                $this->remapearColumna($datos, 'tipo_evento_id', 'tipo_eventos', $mapaIds);
+                break;
+
+            case 'agenda_dias':
+                // unidad_didactica_id es nulo en los días que heredan la UD (y en los ZIP
+                // anteriores a las UD, que ni traen la columna): remapearColumna ya lo deja pasar.
+                $this->remapearColumna($datos, 'asignatura_id', 'asignaturas', $mapaIds);
+                $this->remapearColumna($datos, 'unidad_didactica_id', 'unidades_didacticas', $mapaIds);
+                break;
         }
 
         return $datos;
@@ -270,6 +297,20 @@ class ImportadorZipHorario
         }
 
         return $recreos;
+    }
+
+    /** El tipo de evento de esta base de datos con esa descripción (sin mirar mayúsculas), o uno nuevo. */
+    private function tipoEvento(string $descripcion): int
+    {
+        $descripcion = trim($descripcion);
+
+        if ($descripcion === '') {
+            throw new RuntimeException('Hay un tipo de evento sin descripción.');
+        }
+
+        $id = TipoEvento::whereRaw('LOWER(descripcion) = ?', [mb_strtolower($descripcion)])->orderBy('id')->value('id');
+
+        return $id ?? TipoEvento::create(['descripcion' => $descripcion, 'estado_id' => TipoEvento::ESTADO_ACTIVO])->id;
     }
 
     /**

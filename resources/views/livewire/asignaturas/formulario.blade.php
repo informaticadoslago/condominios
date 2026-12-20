@@ -26,6 +26,13 @@
             <x-input id="a-aula" class="block mt-1 w-full uppercase" type="text" wire:model="aula" maxlength="10" placeholder="INF3" />
             <x-input-error for="aula" class="mt-2" />
         </div>
+        @if ($conUnidades)
+            <div class="mt-4">
+                <x-label for="a-unidades" :value="__('Unidades didácticas')" />
+                <x-input id="a-unidades" class="block mt-1 w-32" type="number" min="0" max="{{ \App\Models\UnidadDidactica::MAXIMO_UNIDADES }}" wire:model="unidades" />
+                <x-input-error for="unidades" class="mt-2" />
+            </div>
+        @endif
     </x-slot>
 
     <x-slot name="footer">

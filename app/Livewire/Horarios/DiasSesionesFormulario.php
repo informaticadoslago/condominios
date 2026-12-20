@@ -7,6 +7,7 @@ use App\Models\HorarioSesionAviso;
 use App\Models\Jornada;
 use App\Support\DiaSemana;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -14,6 +15,7 @@ class DiasSesionesFormulario extends Component
 {
     public bool $abrir = false;
 
+    #[Locked]
     public int $horarioId;
 
     public ?int $duracionSesionMinutos = null;
@@ -175,6 +177,8 @@ class DiasSesionesFormulario extends Component
 
     public function guardar()
     {
+        $this->comprobarHorario();
+
         if (empty($this->jornadas)) {
             $this->addError('jornadas', __('Añade al menos una jornada.'));
 
@@ -252,6 +256,16 @@ class DiasSesionesFormulario extends Component
         $this->dispatch('toast-success', ['title' => __('Días y sesiones guardados')]);
         $this->dispatch('dias-sesiones-guardado');
         $this->cerrar();
+    }
+
+
+    /**
+     * El horario del formulario tiene que ser el abierto: puede haberse cambiado de horario
+     * en otra pestaña con este formulario aún abierto.
+     */
+    private function comprobarHorario(): void
+    {
+        abort_unless(isset($this->horarioId) && $this->horarioId === (int) session('horario_actual_id'), 404);
     }
 
     public function cerrar()

@@ -6,6 +6,7 @@ use App\Models\HorarioAvisoDispositivo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -19,6 +20,7 @@ class AvisosDispositivos extends Component
 {
     public bool $abrir = false;
 
+    #[Locked]
     public int $horarioId;
 
     public bool $todos = true;
@@ -66,6 +68,8 @@ class AvisosDispositivos extends Component
 
     public function guardar(): void
     {
+        $this->comprobarHorario();
+
         $marcados = $this->dispositivos->pluck('id')->intersect(array_map('intval', $this->marcados))->values();
 
         DB::transaction(function () use ($marcados) {
@@ -85,6 +89,16 @@ class AvisosDispositivos extends Component
 
         $this->dispatch('toast-success', ['title' => __('Configuración de avisos guardada')]);
         $this->cerrar();
+    }
+
+
+    /**
+     * El horario del formulario tiene que ser el abierto: puede haberse cambiado de horario
+     * en otra pestaña con este formulario aún abierto.
+     */
+    private function comprobarHorario(): void
+    {
+        abort_unless(isset($this->horarioId) && $this->horarioId === (int) session('horario_actual_id'), 404);
     }
 
     public function cerrar(): void

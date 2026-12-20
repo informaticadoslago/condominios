@@ -10,7 +10,10 @@ use App\Models\Horario;
 use App\Models\TipoEvento;
 use App\Models\TipoHorario;
 use App\Services\Horarios\CalendarioEventosIcs;
+use App\Services\Horarios\HorarioExportador;
+use App\Services\Horarios\ImportadorZipHorario;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -142,5 +145,54 @@ class EventosTest extends TestCase
 
         $this->assertNull(TipoEvento::find($sinEventos->id));
         $this->assertNotNull(TipoEvento::find($conEventos->id));
+    }
+
+    public function test_el_zip_del_horario_lleva_los_eventos_y_busca_los_tipos_por_su_nombre(): void
+    {
+        Storage::fake('coms');
+        Storage::fake('local');
+
+        $excursion = TipoEvento::create(['descripcion' => 'Excursión', 'estado_id' => TipoEvento::ESTADO_ACTIVO]);
+        $junta = TipoEvento::where('descripcion', 'Junta de evaluación')->firstOrFail();
+
+        $datos = ['horario_id' => $this->horario->id, 'fecha' => '2027-01-20', 'hora' => '10:00', 'hora_fin' => '10:50', 'alarma_minutos' => 60];
+        Evento::create($datos + ['tipo_evento_id' => TipoEvento::EXAMEN, 'asignatura_id' => $this->asignatura->id, 'titulo' => 'Examen de Matemáticas']);
+        Evento::create($datos + ['tipo_evento_id' => $junta->id, 'titulo' => 'Junta de la primera']);
+        Evento::create($datos + ['tipo_evento_id' => $excursion->id, 'titulo' => 'Visita al museo']);
+
+        $zip = app(HorarioExportador::class)->exportar($this->horario);
+        Storage::disk('local')->put('tmp/horario.zip', Storage::disk('coms')->get($zip));
+
+        // Como si la base de destino fuera otra: la junta se llama igual salvo las mayúsculas, y
+        // la excursión no existe con ese nombre.
+        $junta->update(['descripcion' => 'JUNTA DE EVALUACIÓN']);
+        $excursion->update(['descripcion' => 'Salida']);
+        $tipos = TipoEvento::count();
+
+        app(ImportadorZipHorario::class)->importar('tmp/horario.zip');
+
+        $copia = Horario::where('id', '!=', $this->horario->id)->firstOrFail();
+        $asignatura = Asignatura::where('horario_id', $copia->id)->sole();
+        $eventos = Evento::where('horario_id', $copia->id)->orderBy('id')->get()->keyBy('titulo');
+
+        $this->assertSame(['Examen de Matemáticas', 'Junta de la primera', 'Visita al museo'], $eventos->keys()->all());
+
+        $examen = $eventos['Examen de Matemáticas'];
+        $this->assertSame(TipoEvento::EXAMEN, $examen->tipo_evento_id);
+        $this->assertSame($asignatura->id, $examen->asignatura_id);
+        $this->assertSame('2027-01-20', $examen->fecha->format('Y-m-d'));
+        $this->assertSame(60, $examen->alarma_minutos);
+
+        $this->assertSame($junta->id, $eventos['Junta de la primera']->tipo_evento_id);
+        $this->assertNull($eventos['Junta de la primera']->asignatura_id);
+
+        // La excursión no estaba: se crea un tipo nuevo con su nombre.
+        $nuevo = TipoEvento::find($eventos['Visita al museo']->tipo_evento_id);
+        $this->assertNotSame($excursion->id, $nuevo->id);
+        $this->assertSame('Excursión', $nuevo->descripcion);
+        $this->assertSame($tipos + 1, TipoEvento::count());
+
+        // Los del horario original siguen como estaban.
+        $this->assertSame(3, Evento::where('horario_id', $this->horario->id)->count());
     }
 }

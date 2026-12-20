@@ -65,6 +65,8 @@ use App\Livewire\Horarios\Lista as HorariosLista;
 use App\Livewire\Horarios\DiasSesiones as HorariosDiasSesiones;
 use App\Livewire\Horarios\Rejilla as HorariosRejilla;
 use App\Livewire\Asignaturas\Lista as AsignaturasLista;
+use App\Livewire\Agenda\Semana as AgendaSemana;
+use App\Livewire\UnidadesDidacticas\Pestanas as UnidadesDidacticasPestanas;
 use App\Livewire\Alumnos\Lista as AlumnosLista;
 use App\Livewire\Cursos\Lista as CursosLista;
 use App\Livewire\Evaluaciones\Lista as EvaluacionesLista;
@@ -151,6 +153,10 @@ Route::middleware([
         Route::get('/asignaturas/{asignatura}/pruebas/evaluacion/{evaluacion}', PruebasNotasEvaluacion::class)->name('asignaturas.pruebas.evaluacion');
         Route::get('/asignaturas/{asignatura}/pruebas/{prueba}/notas', PruebasNotas::class)->name('asignaturas.pruebas.notas');
         Route::get('/asignaturas/{asignatura}/pruebas/{prueba}/partes', PruebasNotasPartes::class)->name('asignaturas.pruebas.partes');
+        // Unidades didácticas de una asignatura, una pestaña por UD; igual, solo de profesor.
+        Route::get('/asignaturas/{asignatura}/unidades', UnidadesDidacticasPestanas::class)->name('asignaturas.unidades');
+        // Agenda de una asignatura (previsto y realizado de cada día de clase); igual, solo de profesor.
+        Route::get('/asignaturas/{asignatura}/agenda', AgendaSemana::class)->name('asignaturas.agenda');
         // Cursos y sus evaluaciones, solo en horarios de profesor. El nombre de la segunda
         // empieza por 'cursos.' para que el menú siga marcando Cursos.
         Route::get('/cursos', CursosLista::class)->name('cursos.index');

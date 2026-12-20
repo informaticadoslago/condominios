@@ -65,6 +65,11 @@ class Formulario extends Component
 
     public function guardar()
     {
+        // Solo módulos del horario abierto: el id lo manda el navegador.
+        if ($this->itemId && ! Modulo::where('horario_id', session('horario_actual_id'))->whereKey($this->itemId)->exists()) {
+            return;
+        }
+
         $data = $this->validate();
 
         if ($this->itemId) {
