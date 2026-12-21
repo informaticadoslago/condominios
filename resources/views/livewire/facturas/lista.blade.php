@@ -140,7 +140,7 @@
                                             @break
                                         @case('fecha_factura')
                                             <td class="px-6 py-4">
-                                                {{ $item->fecha_factura }}
+                                                {{ $item->fecha_factura?->format('d/m/Y') }}
                                                 <button type="button" class="text-gray-400 hover:text-gray-800 ml-1" title="{{ __('Corregir fecha') }}"
                                                     wire:click="corregirCampo({{ $item->id }}, {{ \App\Models\TipoCampoPlantillaFactura::FECHA }})">
                                                     <i class="fa-solid fa-pen text-xs"></i>

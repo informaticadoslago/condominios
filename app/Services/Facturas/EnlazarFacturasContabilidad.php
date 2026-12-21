@@ -8,7 +8,6 @@ use App\Services\Contabilidad\DatosApunte;
 use App\Services\Contabilidad\DatosAsiento;
 use App\Services\Contabilidad\DatosTercero;
 use App\Services\Contabilidad\RegistrarAsientoService;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -141,17 +140,8 @@ final class EnlazarFacturasContabilidad
         ]);
     }
 
-    /** fecha_factura se guarda como texto dd/mm/aaaa (ver AltaProveedorDesdeFactura::normalizarFecha). */
     private function fecha(FacturaProveedor $factura): ?string
     {
-        if (! $factura->fecha_factura) {
-            return null;
-        }
-
-        try {
-            return Carbon::createFromFormat('d/m/Y', $factura->fecha_factura)->toDateString();
-        } catch (\Exception) {
-            return null;
-        }
+        return $factura->fecha_factura?->toDateString();
     }
 }

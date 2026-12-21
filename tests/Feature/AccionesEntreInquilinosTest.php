@@ -95,7 +95,7 @@ class AccionesEntreInquilinosTest extends TestCase
         $proveedorB = Proveedor::create([
             'persona_comunidad_id' => PersonaComunidad::create(['comunidad_id' => $b->id, 'nombre' => 'Proveedor B'])->id,
         ]);
-        $facturaB = FacturaProveedor::create(['proveedor_id' => $proveedorB->id, 'numero_factura' => 'B-1', 'importe' => 100]);
+        $facturaB = FacturaProveedor::create(['proveedor_id' => $proveedorB->id, 'numero_factura' => 'B-1', 'fecha_factura' => '2026-03-15', 'importe' => 100]);
 
         $user = $this->usuario('dea', [$a->nombreRol()]);
         session(['comunidad_actual_id' => $a->id]);

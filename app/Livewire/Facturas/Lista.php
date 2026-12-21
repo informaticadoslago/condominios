@@ -174,7 +174,16 @@ class Lista extends ListaComponent
         $alta = new AltaProveedorDesdeFactura();
 
         if (array_key_exists('fecha', $valores)) {
-            $factura->fecha_factura = $alta->normalizarFecha($valores['fecha']);
+            $fecha = $alta->normalizarFecha($valores['fecha']);
+
+            // Una factura siempre tiene fecha válida: si la leída no lo es, se queda la que tenía.
+            if ($fecha === null) {
+                $this->dispatch('toast-error', ['title' => __('La fecha de la factura no es válida: no se ha cambiado.')]);
+
+                return;
+            }
+
+            $factura->fecha_factura = $fecha;
         }
         if (array_key_exists('numero_factura', $valores)) {
             $factura->numero_factura = $valores['numero_factura'];
@@ -223,9 +232,7 @@ class Lista extends ListaComponent
             'clave'    => 'fecha_factura_desde',
             'etiqueta' => __('Fecha desde'),
             'tipo'     => 'fecha',
-            // fecha_factura se guarda como texto dd/mm/aaaa (ver AltaProveedorDesdeFactura::normalizarFecha),
-            // así que hay que reordenarla a aaaa-mm-dd para poder compararla con el rango.
-            'aplicar'  => fn ($query, $valor) => $query->whereRaw("STR_TO_DATE(fecha_factura, '%d/%m/%Y') >= ?", [$valor]),
+            'aplicar'  => fn ($query, $valor) => $query->where('fecha_factura', '>=', $valor),
         ];
     }
 
@@ -235,7 +242,7 @@ class Lista extends ListaComponent
             'clave'    => 'fecha_factura_hasta',
             'etiqueta' => __('Fecha hasta'),
             'tipo'     => 'fecha',
-            'aplicar'  => fn ($query, $valor) => $query->whereRaw("STR_TO_DATE(fecha_factura, '%d/%m/%Y') <= ?", [$valor]),
+            'aplicar'  => fn ($query, $valor) => $query->where('fecha_factura', '<=', $valor),
         ];
     }
 
@@ -600,9 +607,7 @@ class Lista extends ListaComponent
         // Todo el lote sale con la misma fecha: si no cubre la factura más tardía, no se
         // paga ninguna, para no dejar elegir facturas una a una hasta que cuadre.
         $fechaMasTardia = $facturas
-            ->map(fn ($factura) => $factura->fecha_factura
-                ? Carbon::createFromFormat('d/m/Y', $factura->fecha_factura)->toDateString()
-                : null)
+            ->map(fn ($factura) => $factura->fecha_factura?->toDateString())
             ->filter()
             ->max();
 
@@ -673,12 +678,7 @@ class Lista extends ListaComponent
     public function render()
     {
         $items = $this->aplicarSeleccion($this->consultaBase())
-            // fecha_factura se guarda como texto dd/mm/aaaa (ver filtroFechaDesde): ordenar tal
-            // cual sería alfabético, no cronológico, así que se reordena igual que en el filtro.
-            ->when($this->sort === 'fecha_factura', fn ($q) => $q->orderByRaw(
-                "STR_TO_DATE(fecha_factura, '%d/%m/%Y') {$this->direction}"
-            ))
-            ->when($this->sort !== 'fecha_factura', fn ($q) => $q->orderBy($this->sort, $this->direction))
+            ->orderBy($this->sort, $this->direction)
             ->paginate($this->lineasXPagina);
 
         $this->sincronizarSeleccionVisible($items);

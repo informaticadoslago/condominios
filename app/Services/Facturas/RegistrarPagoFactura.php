@@ -5,7 +5,6 @@ namespace App\Services\Facturas;
 use App\Models\CuentaBancaria;
 use App\Models\FacturaProveedor;
 use App\Models\PagoFactura;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -91,19 +90,9 @@ final class RegistrarPagoFactura
             return __('Esta factura ya está pagada.');
         }
 
-        // fecha_factura se guarda como texto dd/mm/aaaa (ver
-        // AltaProveedorDesdeFactura::normalizarFecha), no en ISO: hay que convertirla antes
-        // de comparar con $fecha, que llega en formato Y-m-d del input.
-        if ($fecha !== null && $factura->fecha_factura) {
-            try {
-                $fechaFactura = Carbon::createFromFormat('d/m/Y', $factura->fecha_factura)->toDateString();
-            } catch (\Exception) {
-                $fechaFactura = null;
-            }
-
-            if ($fechaFactura !== null && $fecha < $fechaFactura) {
-                return __('La fecha de pago no puede ser anterior a la fecha de la factura.');
-            }
+        // $fecha llega en Y-m-d del input: se compara como texto con la de la factura.
+        if ($fecha !== null && $factura->fecha_factura && $fecha < $factura->fecha_factura->toDateString()) {
+            return __('La fecha de pago no puede ser anterior a la fecha de la factura.');
         }
 
         $comunidad = $factura->proveedor?->persona?->comunidad;

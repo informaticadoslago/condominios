@@ -4,6 +4,7 @@ namespace App\Livewire\Facturas;
 
 use App\Exceptions\DocumentoInvalidoException;
 use App\Exceptions\FacturaDuplicadaException;
+use App\Exceptions\FechaFacturaInvalidaException;
 use App\Models\Comunidad;
 use App\Models\Documento;
 use App\Models\PlantillaFactura;
@@ -302,7 +303,7 @@ class ImportarFacturas extends Component
                 (bool) $sobrescribir,
                 tipoProveedorId: $this->tipoProveedor[$indice] ?? null,
             );
-        } catch (DocumentoInvalidoException $e) {
+        } catch (DocumentoInvalidoException|FechaFacturaInvalidaException $e) {
             $this->dispatch('toast-error', ['title' => $e->getMessage()]);
 
             return;
@@ -346,7 +347,9 @@ class ImportarFacturas extends Component
 
         $p = $resultado['plantilla'] ?? [];
 
-        return filled($p['cif'] ?? null) && filled($p['fecha'] ?? null)
+        // Una fecha que no es válida cuenta como que falta: la fila va a incompletas.
+        return filled($p['cif'] ?? null)
+            && (new AltaProveedorDesdeFactura())->normalizarFecha($p['fecha'] ?? null) !== null
             && filled($p['numero_factura'] ?? null) && filled($p['importe'] ?? null);
     }
 

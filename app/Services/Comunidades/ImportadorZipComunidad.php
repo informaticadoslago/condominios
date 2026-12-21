@@ -10,6 +10,7 @@ use App\Models\HistorialImportacionComunidad;
 use App\Models\Persona;
 use App\Models\Recibo;
 use App\Models\TipoEstadoRecibo;
+use App\Services\Facturas\AltaProveedorDesdeFactura;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -486,6 +487,7 @@ class ImportadorZipComunidad
             case 'facturas_proveedores':
                 $this->remapearColumna($datos, 'documento_id', 'documentos', $mapaIds);
                 $this->remapearColumna($datos, 'proveedor_id', 'proveedores', $mapaIds);
+                $datos['fecha_factura'] = $this->fechaFacturaImportada($datos);
                 break;
 
             case 'pagos_facturas':
@@ -739,6 +741,28 @@ class ImportadorZipComunidad
         } finally {
             $zip->close();
         }
+    }
+
+    /**
+     * Los ZIP de antes de que la fecha de la factura fuera de tipo fecha la traen como
+     * dd/mm/aaaa; los de ahora, como aaaa-mm-dd. Una factura siempre tiene fecha válida:
+     * si alguna no la tiene, no se importa nada.
+     *
+     * @param  array<string, mixed>  $datos
+     */
+    private function fechaFacturaImportada(array $datos): string
+    {
+        $fecha = (new AltaProveedorDesdeFactura())->normalizarFecha($datos['fecha_factura'] ?? null);
+
+        if ($fecha === null) {
+            throw new RuntimeException(sprintf(
+                'La factura nº %s del ZIP no tiene una fecha válida («%s»). No se puede importar.',
+                $datos['numero_factura'] ?? '-',
+                $datos['fecha_factura'] ?? '',
+            ));
+        }
+
+        return $fecha;
     }
 
     private function filaAtributos(\SimpleXMLElement $fila): array

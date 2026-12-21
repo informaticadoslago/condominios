@@ -4,6 +4,7 @@ namespace App\Livewire\Proveedores;
 
 use App\Exceptions\DocumentoInvalidoException;
 use App\Exceptions\FacturaDuplicadaException;
+use App\Exceptions\FechaFacturaInvalidaException;
 use App\Exceptions\GeneracionPlantillaIAException;
 use App\Models\Comunidad;
 use App\Models\Documento;
@@ -233,7 +234,7 @@ class ResultadoFactura extends Component
                 (bool) $sobrescribir,
                 tipoProveedorId: $this->tipoProveedor[$indice] ?? null,
             );
-        } catch (DocumentoInvalidoException $e) {
+        } catch (DocumentoInvalidoException|FechaFacturaInvalidaException $e) {
             $this->dispatch('toast-error', ['title' => $e->getMessage()]);
 
             return;

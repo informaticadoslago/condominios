@@ -9,7 +9,7 @@
                     @endif
                     {{ $factura->numero_factura ?? $factura->documento?->nombre_mostrado }}
                     <span class="text-gray-400">
-                        — {{ $factura->fecha_factura ?? $factura->documento?->fechaalta->format('d/m/Y') }}
+                        — {{ ($factura->fecha_factura ?? $factura->documento?->fechaalta)?->format('d/m/Y') }}
                         @if ($factura->importe !== null)
                             — {{ number_format($factura->importe, 2, ',', '.') }} €
                         @endif

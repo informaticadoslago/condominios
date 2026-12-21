@@ -3,6 +3,7 @@
 namespace App\Livewire\Facturas;
 
 use App\Exceptions\FacturaDuplicadaException;
+use App\Exceptions\FechaFacturaInvalidaException;
 use App\Models\Documento;
 use App\Models\Pais;
 use App\Models\PersonaComunidad;
@@ -253,6 +254,12 @@ class Crear extends Component
             // La línea no se graba, así que su papel tampoco se queda en el disco.
             $this->borrarBorrador($metadatosFichero);
             $this->addError('numero_factura', $e->getMessage());
+
+            return;
+        } catch (FechaFacturaInvalidaException $e) {
+            // La regla «date» deja pasar fechas que una factura no puede tener (año 1800...).
+            $this->borrarBorrador($metadatosFichero);
+            $this->addError('fecha', $e->getMessage());
 
             return;
         }

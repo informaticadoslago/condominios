@@ -6,6 +6,7 @@ use App\Livewire\AdministracionSistema\Comunidades\Importar;
 use App\Models\Comunidad;
 use App\Models\User;
 use App\Services\Comunidades\ComunidadExportador;
+use App\Services\Facturas\AltaProveedorDesdeFactura;
 use Database\Seeders\FormasDePagoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -114,6 +115,72 @@ class ComunidadImportarTest extends TestCase
             basename($this->nombreZip),
             Storage::disk('coms')->get($this->nombreZip),
         );
+    }
+
+    /**
+     * La comunidad, con una factura de proveedor, exportada de nuevo y con la fecha de esa
+     * factura cambiada en datos.xml: como la traían los ZIP de cuando era texto, o rota.
+     */
+    private function zipConFechaFactura(string $fecha): UploadedFile
+    {
+        (new AltaProveedorDesdeFactura())->ejecutar(
+            comunidadId: $this->comunidad->id,
+            documento: 'B12345674',
+            razonSocial: 'FONTANERÍA DEL SUR SL',
+            metadatosFichero: [],
+            numeroFactura: 'F-ZIP',
+            fecha: '01/01/2026',
+            importe: '10,00',
+        );
+
+        $ruta = tempnam(sys_get_temp_dir(), 'zip');
+        file_put_contents($ruta, Storage::disk('coms')->get(app(ComunidadExportador::class)->exportar($this->comunidad)));
+
+        $zip = new ZipArchive();
+        $zip->open($ruta);
+        $xml = simplexml_load_string($zip->getFromName('datos.xml'));
+        foreach ($xml->facturas_proveedores->fila as $fila) {
+            if ((string) $fila->numero_factura === 'F-ZIP') {
+                $fila->fecha_factura = $fecha;
+            }
+        }
+        $zip->addFromString('datos.xml', $xml->asXML());
+        $zip->close();
+
+        $subido = UploadedFile::fake()->createWithContent(basename($this->nombreZip), file_get_contents($ruta));
+        unlink($ruta);
+
+        return $subido;
+    }
+
+    public function test_un_zip_con_la_fecha_de_factura_en_dd_mm_aaaa_se_importa_como_fecha(): void
+    {
+        $admin = $this->usuario('admin', true);
+        $zip = $this->zipConFechaFactura('15/03/2026');
+        $this->borrarComunidadOriginal();
+
+        Livewire::actingAs($admin)->test(Importar::class)
+            ->set('zip', $zip)
+            ->call('importar')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('facturas_proveedores', ['numero_factura' => 'F-ZIP', 'fecha_factura' => '2026-03-15']);
+    }
+
+    public function test_un_zip_con_una_factura_sin_fecha_valida_no_se_importa(): void
+    {
+        $cif = $this->comunidad->cif;
+        $admin = $this->usuario('admin', true);
+        $zip = $this->zipConFechaFactura('FACTURA');
+        $this->borrarComunidadOriginal();
+
+        Livewire::actingAs($admin)->test(Importar::class)
+            ->set('zip', $zip)
+            ->call('importar')
+            ->assertHasErrors(['zip']);
+
+        $this->assertDatabaseMissing('personas', ['documento_identificativo' => $cif]);
+        $this->assertDatabaseMissing('facturas_proveedores', ['numero_factura' => 'F-ZIP']);
     }
 
     public function test_importar_falla_si_el_cif_ya_existe_y_luego_pasa_despues_de_borrar(): void

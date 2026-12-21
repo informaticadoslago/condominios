@@ -27,6 +27,7 @@ class FacturaProveedor extends Model
     ];
 
     protected $casts = [
+        'fecha_factura'  => 'date',
         'importe'        => 'decimal:2',
         'importe_pagado' => 'decimal:2',
     ];

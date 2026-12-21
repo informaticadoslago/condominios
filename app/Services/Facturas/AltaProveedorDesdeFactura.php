@@ -4,6 +4,7 @@ namespace App\Services\Facturas;
 
 use App\Exceptions\DocumentoInvalidoException;
 use App\Exceptions\FacturaDuplicadaException;
+use App\Exceptions\FechaFacturaInvalidaException;
 use App\Models\FacturaProveedor;
 use App\Models\Pais;
 use App\Models\PersonaComunidad;
@@ -43,6 +44,11 @@ class AltaProveedorDesdeFactura
         $documentoPaisId ??= Pais::ESPAÑA;
         $tipoDocumentoId ??= $this->detectarTipoDocumento($documento);
         $fecha = $this->normalizarFecha($fecha);
+
+        // Antes de crear nada: sin fecha válida no hay factura (ni proveedor nuevo).
+        if ($fecha === null) {
+            throw new FechaFacturaInvalidaException(__('La fecha de la factura no es válida.'));
+        }
 
         $persona = PersonaComunidad::where('comunidad_id', $comunidadId)
             ->where('documento_identificativo', $documento)
@@ -91,7 +97,7 @@ class AltaProveedorDesdeFactura
                 throw new FacturaDuplicadaException(
                     __('Ya existe una factura nº :numero de este proveedor (de fecha :fecha).', [
                         'numero' => $numeroFactura,
-                        'fecha'  => $duplicada->fecha_factura,
+                        'fecha'  => $duplicada->fecha_factura?->format('d/m/Y'),
                     ])
                 );
             }
@@ -145,10 +151,10 @@ class AltaProveedorDesdeFactura
 
     /**
      * La fecha no siempre llega en dd/mm/aaaa: según el proveedor (o incluso entre facturas del
-     * mismo proveedor) puede venir con guiones, o incluso escrita en letra ("31 de octubre de
-     * 2025"). Se normaliza siempre a dd/mm/aaaa, el formato que ya usan la vista y la
-     * comprobación de duplicados — y de paso evita reventar la columna (varchar 20) con un
-     * texto largo sin reconocer.
+     * mismo proveedor) puede venir con guiones, en aaaa-mm-dd o escrita en letra ("31 de
+     * octubre de 2025"). Devuelve aaaa-mm-dd, lo que guarda la columna (de tipo fecha), o null
+     * si no es una fecha que exista (31/02, un texto sin reconocer, un año fuera de
+     * 1900-2100, que suele ser una mala lectura del PDF).
      */
     public function normalizarFecha(?string $fecha): ?string
     {
@@ -159,7 +165,7 @@ class AltaProveedorDesdeFactura
         $fecha = trim($fecha);
 
         if (preg_match('/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/', $fecha, $m)) {
-            return sprintf('%02d/%02d/%04d', (int) $m[3], (int) $m[2], (int) $m[1]);
+            return $this->fechaSiExiste((int) $m[3], (int) $m[2], (int) $m[1]);
         }
 
         if (preg_match('/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/', $fecha, $m)) {
@@ -168,7 +174,7 @@ class AltaProveedorDesdeFactura
                 $anio = '20' . $anio;
             }
 
-            return sprintf('%02d/%02d/%04d', (int) $dia, (int) $mes, (int) $anio);
+            return $this->fechaSiExiste((int) $dia, (int) $mes, (int) $anio);
         }
 
         $meses = [
@@ -180,12 +186,20 @@ class AltaProveedorDesdeFactura
         if (preg_match('/(\d{1,2})\s+de\s+(\p{L}+)\s+de\s+(\d{4})/ui', $fecha, $m)) {
             $mes = $meses[mb_strtolower($m[2])] ?? null;
             if ($mes) {
-                return sprintf('%02d/%02d/%04d', (int) $m[1], $mes, (int) $m[3]);
+                return $this->fechaSiExiste((int) $m[1], $mes, (int) $m[3]);
             }
         }
 
-        // Formato no reconocido: al menos que quepa en la columna, para no reventar el insert.
-        return mb_substr($fecha, 0, 20);
+        return null;
+    }
+
+    private function fechaSiExiste(int $dia, int $mes, int $anio): ?string
+    {
+        if ($anio < 1900 || $anio > 2100 || ! checkdate($mes, $dia, $anio)) {
+            return null;
+        }
+
+        return sprintf('%04d-%02d-%02d', $anio, $mes, $dia);
     }
 
     /**
