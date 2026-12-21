@@ -30,6 +30,12 @@ class Ver extends Component
         $this->dispatch('proveedor-editar', id: $this->proveedor->id);
     }
 
+    public function evolucion()
+    {
+        $this->abrir = false;
+        $this->dispatch('abrir-evolucion-proveedor', id: $this->proveedor->id);
+    }
+
     public function cerrar()
     {
         $this->abrir = false;

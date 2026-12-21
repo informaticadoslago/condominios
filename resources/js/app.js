@@ -4,6 +4,11 @@ import Swal from "sweetalert2";
 
 // Exponer SweetAlert2 globalmente para Alpine
 window.Swal = Swal;
+
+// Gráficas: Chart.js global, para usarlo desde Alpine en las vistas
+import Chart from "chart.js/auto";
+
+window.Chart = Chart;
 import './mysweetalert2';
 import './tab-style';
 import './notificaciones-push';

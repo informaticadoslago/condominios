@@ -28,6 +28,11 @@
 
     <x-slot name="footer">
         <x-dosl.boton-cerrar />
+        @if ($proveedor)
+            <x-secondary-button type="button" class="mr-3" wire:click="evolucion" title="{{ __('Gráfica de la evolución del gasto') }}">
+                <i class="fa-solid fa-chart-column mr-1"></i>{{ __('Evolución') }}
+            </x-secondary-button>
+        @endif
         <button type="button" class="btn btn-editar" wire:click="editar" title="{{ __('Modificar') }}">
             <i class="fa-solid fa-pen"> </i>{{ __('Editar') }}
         </button>

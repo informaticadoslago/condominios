@@ -83,6 +83,11 @@
                                         title="{{ __('Ver') }}">
                                         <i class="fa-solid fa-eye"> </i>
                                     </x-button>
+                                    <x-button type="button" class="btn ml-1" id="btn-evolucion-proveedor-{{ $item->id }}"
+                                        wire:click="$dispatch('abrir-evolucion-proveedor', {id: {{ $item->id }}})"
+                                        title="{{ __('Gráfica de la evolución del gasto') }}">
+                                        <i class="fa-solid fa-chart-column"> </i>
+                                    </x-button>
                                     <x-button type="button" class="btn-editar ml-1" id="btn-editar-proveedor-{{ $item->id }}"
                                         wire:click="$dispatch('proveedor-editar', {id: {{ $item->id }}})"
                                         title="{{ __('Modificar') }}">
@@ -116,6 +121,7 @@
         </x-dosl.tabla>
 
         @livewire('proveedores.ver')
+        @livewire('proveedores.evolucion-gasto')
         @livewire('proveedores.formulario')
         @livewire('proveedores.analizar-factura')
         @livewire('proveedores.resultado-factura')
