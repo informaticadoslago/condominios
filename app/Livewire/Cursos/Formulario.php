@@ -3,6 +3,7 @@
 namespace App\Livewire\Cursos;
 
 use App\Models\Curso;
+use App\Models\DiaNoLectivo;
 use App\Models\Evaluacion;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\On;
@@ -98,6 +99,17 @@ class Formulario extends Component
                 ->orWhereDate('fecha_fin', '>', $data['fecha_fin']))
             ->exists()) {
             $this->addError('fecha_inicio', __('El curso tiene evaluaciones fuera de esas fechas.'));
+
+            return;
+        }
+
+        // Ni los días no lectivos.
+        if ($this->itemId && DiaNoLectivo::where('curso_id', $this->itemId)
+            ->where(fn ($q) => $q
+                ->whereDate('fecha_inicio', '<', $data['fecha_inicio'])
+                ->orWhereDate('fecha_fin', '>', $data['fecha_fin']))
+            ->exists()) {
+            $this->addError('fecha_inicio', __('El curso tiene días no lectivos fuera de esas fechas.'));
 
             return;
         }

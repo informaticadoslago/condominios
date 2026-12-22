@@ -69,6 +69,7 @@ use App\Livewire\Agenda\Semana as AgendaSemana;
 use App\Livewire\UnidadesDidacticas\Pestanas as UnidadesDidacticasPestanas;
 use App\Livewire\Alumnos\Lista as AlumnosLista;
 use App\Livewire\Cursos\Lista as CursosLista;
+use App\Livewire\DiasNoLectivos\Lista as DiasNoLectivosLista;
 use App\Livewire\Evaluaciones\Lista as EvaluacionesLista;
 use App\Livewire\Pruebas\Lista as PruebasLista;
 use App\Livewire\Pruebas\Notas as PruebasNotas;
@@ -157,10 +158,11 @@ Route::middleware([
         Route::get('/asignaturas/{asignatura}/unidades', UnidadesDidacticasPestanas::class)->name('asignaturas.unidades');
         // Agenda de una asignatura (previsto y realizado de cada día de clase); igual, solo de profesor.
         Route::get('/asignaturas/{asignatura}/agenda', AgendaSemana::class)->name('asignaturas.agenda');
-        // Cursos y sus evaluaciones, solo en horarios de profesor. El nombre de la segunda
-        // empieza por 'cursos.' para que el menú siga marcando Cursos.
+        // Cursos, sus evaluaciones y sus días no lectivos, solo en horarios de profesor. El
+        // nombre de las dos últimas empieza por 'cursos.' para que el menú siga marcando Cursos.
         Route::get('/cursos', CursosLista::class)->name('cursos.index');
         Route::get('/cursos/{curso}/evaluaciones', EvaluacionesLista::class)->name('cursos.evaluaciones');
+        Route::get('/cursos/{curso}/dias-no-lectivos', DiasNoLectivosLista::class)->name('cursos.dias-no-lectivos');
         Route::get('/dias-sesiones', HorariosDiasSesiones::class)->name('dias-sesiones.edit');
         Route::get('/rejilla', HorariosRejilla::class)->name('rejilla.edit');
         Route::get('/rejilla/pdf', HorarioRejillaPdfController::class)->name('rejilla.pdf');

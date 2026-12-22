@@ -7,6 +7,7 @@ use App\Models\Alumno;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
 use App\Models\Curso;
+use App\Models\DiaNoLectivo;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionNota;
 use App\Models\Evento;
@@ -28,8 +29,9 @@ use Illuminate\Support\Str;
 /**
  * El equivalente, para Horarios, de ContabilidadExportador: se lleva un horario entero
  * (jornadas y sus recreos, módulos, asignaturas, las sesiones que las asignan a cada día/hueco,
- * los alumnos con sus apuntes en cada asignatura, los cursos con sus evaluaciones, las pruebas
- * evaluables con sus notas, los comentarios y números de Moodle de cada alumno en ellas, la
+ * los alumnos con sus apuntes en cada asignatura, los cursos con sus evaluaciones y sus días
+ * no lectivos, las pruebas evaluables con sus notas, los comentarios y números de Moodle de
+ * cada alumno en ellas, la
  * hoja de Moodle importada en cada una, las notas de evaluación retocadas a mano, las unidades
  * didácticas y la agenda de cada asignatura, y los eventos del calendario con sus tipos) a un
  * .zip en el disco
@@ -109,6 +111,9 @@ class HorarioExportador extends ExportadorZip
                 ->orderBy('id')
                 ->get(['id', 'descripcion']),
             'eventos'          => Evento::where('horario_id', $horario->id)->orderBy('id')->get(),
+            'dias_no_lectivos' => DiaNoLectivo::whereIn('curso_id', Curso::where('horario_id', $horario->id)->select('id'))
+                ->orderBy('id')
+                ->get(),
         ];
     }
 
@@ -160,6 +165,7 @@ class HorarioExportador extends ExportadorZip
         18. `tipo_eventos` (solo los que usan los eventos; no son del horario: en el destino se
             busca cada uno por su `descripcion` y, si no está, se crea)
         19. `eventos` (referencia `horarios`, `tipo_eventos` y, si tiene, `asignaturas`)
+        20. `dias_no_lectivos` (referencia `cursos`)
 
         ## NO incluido en la exportación
 

@@ -8,6 +8,7 @@ use App\Models\Alumno;
 use App\Models\Asignatura;
 use App\Models\AsignaturaAlumno;
 use App\Models\Curso;
+use App\Models\DiaNoLectivo;
 use App\Models\Evaluacion;
 use App\Models\EvaluacionNota;
 use App\Models\Evento;
@@ -69,6 +70,8 @@ class HorarioEliminador
             Asignatura::where('horario_id', $horario->id)->delete();
             Modulo::where('horario_id', $horario->id)->delete();
             Evaluacion::whereIn('curso_id', Curso::where('horario_id', $horario->id)->select('id'))->delete();
+            // Tienen ON DELETE CASCADE hacia cursos, pero se borran aquí a la vista, como lo demás.
+            DiaNoLectivo::whereIn('curso_id', Curso::where('horario_id', $horario->id)->select('id'))->delete();
             Curso::where('horario_id', $horario->id)->delete();
 
             $horario->delete();

@@ -21,7 +21,7 @@ use ZipArchive;
 class ImportadorZipHorario
 {
     /** De la raíz hacia las hojas: cada tabla puede depender de las anteriores. */
-    private const ORDEN_TABLAS = ['horarios', 'modulos', 'asignaturas', 'jornadas', 'jornada_recreos', 'horario_sesiones', 'alumnos', 'asignatura_alumnos', 'cursos', 'evaluaciones', 'pruebas_evaluables', 'prueba_evaluable_notas', 'prueba_evaluable_alumnos', 'prueba_evaluable_hojas_moodle', 'evaluacion_notas', 'unidades_didacticas', 'agenda_dias', 'tipo_eventos', 'eventos'];
+    private const ORDEN_TABLAS = ['horarios', 'modulos', 'asignaturas', 'jornadas', 'jornada_recreos', 'horario_sesiones', 'alumnos', 'asignatura_alumnos', 'cursos', 'evaluaciones', 'pruebas_evaluables', 'prueba_evaluable_notas', 'prueba_evaluable_alumnos', 'prueba_evaluable_hojas_moodle', 'evaluacion_notas', 'unidades_didacticas', 'agenda_dias', 'tipo_eventos', 'eventos', 'dias_no_lectivos'];
 
     public function importar(string $rutaTemporal, ?string $nombreFichero = null): void
     {
@@ -212,6 +212,7 @@ class ImportadorZipHorario
                 break;
 
             case 'evaluaciones':
+            case 'dias_no_lectivos':
                 $this->remapearColumna($datos, 'curso_id', 'cursos', $mapaIds);
                 break;
 

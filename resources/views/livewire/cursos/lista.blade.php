@@ -110,6 +110,11 @@
                                         class="inline-flex items-center px-4 py-2 mr-1 bg-indigo-600 hover:bg-indigo-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
                                         <i class="fa-solid fa-list-check"> </i>
                                     </a>
+                                    <a href="{{ route('cursos.dias-no-lectivos', $item->id) }}" wire:navigate
+                                        id="btn-dias-no-lectivos-curso-{{ $item->id }}" title="{{ __('Días no lectivos') }}"
+                                        class="inline-flex items-center px-4 py-2 mr-1 bg-teal-600 hover:bg-teal-700 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest transition ease-in-out duration-150">
+                                        <i class="fa-solid fa-calendar-xmark"> </i>
+                                    </a>
                                     <x-button type="button" class="btn-editar" id="btn-editar-curso-{{ $item->id }}"
                                         wire:click="$dispatch('curso-editar', {id: {{ $item->id }}})"
                                         title="{{ __('Modificar') }}">

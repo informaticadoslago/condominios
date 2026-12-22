@@ -45,6 +45,11 @@ class Curso extends Model
         return $this->hasMany(Evaluacion::class);
     }
 
+    public function diasNoLectivos()
+    {
+        return $this->hasMany(DiaNoLectivo::class);
+    }
+
     /** Título del historial de estados (ver ConHistorialEstadoModal). */
     protected function nombreCompleto(): Attribute
     {
