@@ -85,9 +85,12 @@ abstract class ExportadorZip
      * Escribe los ficheros en una carpeta temporal del disco 'coms', los mete en el .zip
      * y borra la carpeta: al final ahí solo debe quedar el .zip.
      *
+     * Con contraseña, cada fichero se cifra con AES-256 (la clave sale de la contraseña);
+     * sin ella, van sin cifrar, como hasta ahora.
+     *
      * @param  array<string, string>  $ficheros  nombre dentro del zip => contenido
      */
-    protected function empaquetar(string $nombreZip, array $ficheros): string
+    protected function empaquetar(string $nombreZip, array $ficheros, ?string $contrasena = null): string
     {
         $carpetaTemporal = 'tmp/' . Str::random(20);
         Storage::disk('coms')->makeDirectory($carpetaTemporal);
@@ -104,9 +107,16 @@ abstract class ExportadorZip
 
             foreach (array_keys($ficheros) as $nombre) {
                 $zip->addFile(Storage::disk('coms')->path("{$carpetaTemporal}/{$nombre}"), $nombre);
+
+                if ($contrasena !== null && $contrasena !== ''
+                    && ! $zip->setEncryptionName($nombre, ZipArchive::EM_AES_256, $contrasena)) {
+                    throw new RuntimeException("No se pudo cifrar '{$nombre}' en el zip '{$nombreZip}'.");
+                }
             }
 
-            $zip->close();
+            if (! $zip->close()) {
+                throw new RuntimeException("No se pudo cerrar el fichero zip '{$nombreZip}'.");
+            }
 
             return $nombreZip;
         } finally {

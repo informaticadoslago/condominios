@@ -42,8 +42,11 @@ use Illuminate\Support\Str;
  */
 class HorarioExportador extends ExportadorZip
 {
-    /** Devuelve el nombre del .zip generado dentro del disco 'coms'. */
-    public function exportar(Horario $horario): string
+    /**
+     * Devuelve el nombre del .zip generado dentro del disco 'coms'. Con contraseña, su
+     * contenido va cifrado con AES-256.
+     */
+    public function exportar(Horario $horario, ?string $contrasena = null): string
     {
         $datos = $this->recopilar($horario);
 
@@ -54,7 +57,7 @@ class HorarioExportador extends ExportadorZip
                 'exportado_en' => now()->toIso8601String(),
             ], $datos),
             'indice.md' => $this->generarIndice($horario, $datos),
-        ]);
+        ], $contrasena);
     }
 
     private function nombreZip(Horario $horario): string

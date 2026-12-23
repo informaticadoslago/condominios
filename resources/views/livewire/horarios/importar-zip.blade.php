@@ -31,6 +31,15 @@
         </div>
 
         <x-input-error for="zip" class="mt-2" />
+
+        <div class="mt-4">
+            <x-label for="contrasena-importacion-horario" :value="__('Contraseña del ZIP')" />
+            <x-input id="contrasena-importacion-horario" class="block mt-1 w-full" type="password"
+                wire:model="contrasena" autocomplete="off" />
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {{ __('La que se puso al exportar. Si la dejas vacía, se usa la de las copias de seguridad.') }}
+            </p>
+        </div>
     </x-slot>
 
     <x-slot name="footer">

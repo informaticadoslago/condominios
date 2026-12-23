@@ -23,7 +23,11 @@ class ImportadorZipHorario
     /** De la raíz hacia las hojas: cada tabla puede depender de las anteriores. */
     private const ORDEN_TABLAS = ['horarios', 'modulos', 'asignaturas', 'jornadas', 'jornada_recreos', 'horario_sesiones', 'alumnos', 'asignatura_alumnos', 'cursos', 'evaluaciones', 'pruebas_evaluables', 'prueba_evaluable_notas', 'prueba_evaluable_alumnos', 'prueba_evaluable_hojas_moodle', 'evaluacion_notas', 'unidades_didacticas', 'agenda_dias', 'tipo_eventos', 'eventos', 'dias_no_lectivos'];
 
-    public function importar(string $rutaTemporal, ?string $nombreFichero = null): void
+    /**
+     * Con contraseña se descifra el ZIP (AES-256); los ZIP antiguos, sin cifrar, se
+     * importan igual, se dé o no.
+     */
+    public function importar(string $rutaTemporal, ?string $nombreFichero = null, ?string $contrasena = null): void
     {
         $disco = Storage::disk('local');
 
@@ -41,8 +45,27 @@ class ImportadorZipHorario
                     throw new RuntimeException('No se pudo abrir el ZIP de horario.');
                 }
 
-                $zip->extractTo($disco->path($carpeta));
+                $cifrado = false;
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $cifrado = $cifrado || (($zip->statIndex($i)['encryption_method'] ?? ZipArchive::EM_NONE) !== ZipArchive::EM_NONE);
+                }
+
+                if ($cifrado && ($contrasena === null || $contrasena === '')) {
+                    $zip->close();
+
+                    throw new RuntimeException('El ZIP tiene contraseña: escríbela para importarlo.');
+                }
+
+                if ($cifrado) {
+                    $zip->setPassword($contrasena);
+                }
+
+                $extraido = $zip->extractTo($disco->path($carpeta));
                 $zip->close();
+
+                if (! $extraido) {
+                    throw new RuntimeException($cifrado ? 'La contraseña no es correcta.' : 'No se pudo extraer el ZIP de horario.');
+                }
 
                 $datosPath = $disco->path($carpeta.'/datos.xml');
 
