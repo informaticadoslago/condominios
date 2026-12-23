@@ -28,8 +28,12 @@
                 </x-secondary-button>
             </x-slot>
 
-            <div class="py-3 px-6 font-semibold border-b">
+            {{-- Las sesiones de los días lectivos de la semana, y las que quedan de hoy (incluido) al
+                 domingo: los días no lectivos no cuentan. --}}
+            <div class="py-3 px-6 font-semibold border-b" id="agenda-cabecera">
                 {{ __('Semana del :desde al :hasta', ['desde' => $desde->format('d/m/Y'), 'hasta' => $hasta->format('d/m/Y')]) }}
+                · <span id="agenda-sesiones-semana">{{ trans_choice(':n sesión|:n sesiones', $sesionesSemana, ['n' => $sesionesSemana]) }}</span>
+                · <span id="agenda-sesiones-quedan">{{ trans_choice('queda :n|quedan :n', $sesionesQuedan, ['n' => $sesionesQuedan]) }}</span>
             </div>
 
             @if (count($dias))
@@ -48,11 +52,18 @@
                 <div class="divide-y">
                     @foreach ($dias as $fecha => $sesionesDia)
                         @php($dia = \Carbon\Carbon::parse($fecha))
+                        @php($noLectivo = $noLectivos[$fecha] ?? null)
+                        {{-- Un día no lectivo sale en gris (también si es hoy) y en vez de sus sesiones,
+                             que no cuentan, dice por qué no hay clase; se puede apuntar en él igual. --}}
                         <div wire:key="agenda-dia-{{ $fecha }}" id="agenda-dia-{{ $fecha }}"
-                            class="grid {{ $columnas }} gap-2 md:gap-4 px-6 py-3 {{ $fecha === $hoy ? 'bg-indigo-50 dark:bg-gray-700' : '' }}">
+                            class="grid {{ $columnas }} gap-2 md:gap-4 px-6 py-3 {{ $noLectivo !== null ? 'bg-gray-100 dark:bg-gray-800' : ($fecha === $hoy ? 'bg-indigo-50 dark:bg-gray-700' : '') }}">
                             <div>
                                 <div class="font-semibold">{{ ucfirst($dia->isoFormat('dddd D/MM')) }}</div>
-                                <div class="text-gray-500 dark:text-gray-400">{{ trans_choice(':n sesión|:n sesiones', $sesionesDia, ['n' => $sesionesDia]) }}</div>
+                                @if ($noLectivo !== null)
+                                    <div class="text-gray-500 dark:text-gray-400" id="agenda-no-lectivo-{{ $fecha }}">{{ __('No lectivo: :descripcion', ['descripcion' => $noLectivo]) }}</div>
+                                @else
+                                    <div class="text-gray-500 dark:text-gray-400">{{ trans_choice(':n sesión|:n sesiones', $sesionesDia, ['n' => $sesionesDia]) }}</div>
+                                @endif
                             </div>
                             @if ($unidades->isNotEmpty())
                                 <div>

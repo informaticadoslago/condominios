@@ -6,6 +6,8 @@ use App\Livewire\Agenda\Semana;
 use App\Livewire\Asignaturas\Lista as AsignaturasLista;
 use App\Models\AgendaDia;
 use App\Models\Asignatura;
+use App\Models\Curso;
+use App\Models\DiaNoLectivo;
 use App\Models\Horario;
 use App\Models\HorarioSesion;
 use App\Models\TipoHorario;
@@ -296,6 +298,127 @@ class AgendaTest extends TestCase
         $this->assertSame(2, AgendaDia::count());
         $this->assertSame(2, UnidadDidactica::count());
         $this->assertNotNull($ud1);
+    }
+
+    /** Un curso que abarca todas las semanas de los tests, con esos periodos no lectivos. */
+    private function noLectivos(array $periodos, string $inicioCurso = '2026-09-15', string $finCurso = '2027-06-22', ?Horario $horario = null): Curso
+    {
+        $curso = Curso::create([
+            'horario_id'   => ($horario ?? $this->horario)->id,
+            'nombre'       => 'Curso '.$inicioCurso,
+            'fecha_inicio' => $inicioCurso,
+            'fecha_fin'    => $finCurso,
+            'estado_id'    => Curso::ESTADO_ACTIVO,
+        ]);
+
+        foreach ($periodos as [$desde, $hasta, $descripcion]) {
+            DiaNoLectivo::create(['curso_id' => $curso->id, 'fecha_inicio' => $desde, 'fecha_fin' => $hasta, 'descripcion' => $descripcion]);
+        }
+
+        return $curso;
+    }
+
+    /** El atributo class del elemento con ese id, leyendo el HTML como el navegador. */
+    private function clases(string $html, string $id): string
+    {
+        $documento = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><body>'.$html.'</body></html>', LIBXML_NOERROR, 'UTF-8');
+
+        return (string) $documento->getElementById($id)?->getAttribute('class');
+    }
+
+    /** El texto del elemento con ese id, con los espacios juntados. */
+    private function texto(string $html, string $id): string
+    {
+        $documento = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><body>'.$html.'</body></html>', LIBXML_NOERROR, 'UTF-8');
+
+        return trim(preg_replace('/\s+/u', ' ', (string) $documento->getElementById($id)?->textContent));
+    }
+
+    public function test_la_cabecera_cuenta_las_sesiones_lectivas_de_la_semana_y_las_que_quedan(): void
+    {
+        // Lunes 21: la semana tiene 5 (lunes 2, miércoles 1, viernes 2) y, con hoy incluido, quedan 5.
+        $html = Livewire::test(Semana::class, ['asignatura' => $this->mates])->html();
+        $this->assertSame('5 sesiones', $this->texto($html, 'agenda-sesiones-semana'));
+        $this->assertSame('quedan 5', $this->texto($html, 'agenda-sesiones-quedan'));
+
+        // El viernes 25 no es lectivo: la semana pasa a 3.
+        $this->noLectivos([['2026-12-25', '2026-12-25', 'Navidad']]);
+        $html = Livewire::test(Semana::class, ['asignatura' => $this->mates])->html();
+        $this->assertSame('3 sesiones', $this->texto($html, 'agenda-sesiones-semana'));
+        $this->assertSame('quedan 3', $this->texto($html, 'agenda-sesiones-quedan'));
+
+        // El miércoles 23 queda solo el miércoles (el viernes no cuenta); el jueves ya ninguna.
+        $this->travelTo('2026-12-23 18:00:00');
+        $this->assertSame('queda 1', $this->texto(Livewire::test(Semana::class, ['asignatura' => $this->mates])->html(), 'agenda-sesiones-quedan'));
+        $this->travelTo('2026-12-24 08:00:00');
+        $pantalla = Livewire::test(Semana::class, ['asignatura' => $this->mates]);
+        $this->assertSame('quedan 0', $this->texto($pantalla->html(), 'agenda-sesiones-quedan'));
+
+        // Se cuenta lo que hay entre las dos fechas: en una semana pasada no queda nada y en
+        // una futura quedan todas las suyas.
+        $pantalla->call('semanaAnterior');
+        $this->assertSame('5 sesiones', $this->texto($pantalla->html(), 'agenda-sesiones-semana'));
+        $this->assertSame('quedan 0', $this->texto($pantalla->html(), 'agenda-sesiones-quedan'));
+        $pantalla->call('semanaSiguiente')->call('semanaSiguiente');
+        $this->assertSame('5 sesiones', $this->texto($pantalla->html(), 'agenda-sesiones-semana'));
+        $this->assertSame('quedan 5', $this->texto($pantalla->html(), 'agenda-sesiones-quedan'));
+    }
+
+    public function test_un_dia_no_lectivo_sale_en_gris_y_se_apunta_igual(): void
+    {
+        [1 => $ud1, 2 => $ud2] = $this->unidades(2);
+        $this->noLectivos([['2026-12-23', '2026-12-23', 'Fiesta local']]);
+
+        $pantalla = Livewire::test(Semana::class, ['asignatura' => $this->mates]);
+        $html = $pantalla->html();
+
+        $this->assertStringContainsString('bg-gray-100', $this->clases($html, 'agenda-dia-2026-12-23'));
+        $this->assertSame('No lectivo: Fiesta local', $this->texto($html, 'agenda-no-lectivo-2026-12-23'));
+        // Los demás días, no: el lunes (hoy) sigue marcado como hoy y el viernes, sin fondo.
+        $this->assertStringNotContainsString('bg-gray-100', $this->clases($html, 'agenda-dia-2026-12-21'));
+        $this->assertStringContainsString('bg-indigo-50', $this->clases($html, 'agenda-dia-2026-12-21'));
+        $this->assertStringNotContainsString('bg-gray-100', $this->clases($html, 'agenda-dia-2026-12-25'));
+        $this->assertSame('', $this->texto($html, 'agenda-no-lectivo-2026-12-25'));
+
+        // Tiene sus cuadros y lo que se escribe se guarda, también la UD, que pasa a los siguientes.
+        $this->assertNotSame('', $this->clases($html, 'previsto-2026-12-23'));
+        $this->assertNotSame('', $this->clases($html, 'unidad-2026-12-23'));
+        $pantalla->set('previsto.2026-12-23', 'Excursión')
+            ->set('unidad.2026-12-23', (string) $ud2->id)
+            ->assertSet('unidad.2026-12-25', (string) $ud2->id);
+
+        $this->assertSame('Excursión', $this->dia('2026-12-23')->previsto);
+        $this->assertSame($ud2->id, $this->dia('2026-12-23')->unidad_didactica_id);
+        $this->assertNotNull($ud1);
+    }
+
+    public function test_un_dia_no_lectivo_no_suma_a_las_impartidas(): void
+    {
+        [1 => $ud1] = $this->unidades(1);
+        $ud1->update(['sesiones' => 8]);
+        $this->noLectivos([['2026-12-23', '2026-12-23', 'Fiesta local']]);
+
+        Livewire::test(Semana::class, ['asignatura' => $this->mates])
+            ->set('realizado.2026-12-21', 'Teoría 1.1 a 1.4')
+            ->set('realizado.2026-12-23', 'Repaso en la excursión')
+            ->set('realizado.2026-12-25', 'Ejercicios')
+            ->assertSeeHtml('UD1:</span> 8 sesiones previstas · 4 impartidas');
+    }
+
+    public function test_de_cada_periodo_solo_cuenta_lo_que_cae_dentro_de_su_curso_y_de_su_horario(): void
+    {
+        // Un periodo importado que se sale del curso: del 23 al 26, con el curso acabando el 24.
+        $this->noLectivos([['2026-12-23', '2026-12-26', 'Medio fuera']], '2026-09-15', '2026-12-24');
+        // Y uno de otro horario, el lunes.
+        $otro = Horario::create(['nombre' => 'Otro', 'tipo_horario_id' => TipoHorario::PROFESOR, 'duracion_sesion_minutos' => 50]);
+        $this->noLectivos([['2026-12-21', '2026-12-21', 'De otro']], '2026-09-15', '2027-06-22', $otro);
+
+        $html = Livewire::test(Semana::class, ['asignatura' => $this->mates])->html();
+
+        $this->assertSame('No lectivo: Medio fuera', $this->texto($html, 'agenda-no-lectivo-2026-12-23'));
+        $this->assertSame('', $this->texto($html, 'agenda-no-lectivo-2026-12-25'));
+        $this->assertSame('', $this->texto($html, 'agenda-no-lectivo-2026-12-21'));
+        $this->assertSame('4 sesiones', $this->texto($html, 'agenda-sesiones-semana'));
     }
 
     public function test_si_cambia_el_horario_abierto_la_agenda_deja_de_verse(): void

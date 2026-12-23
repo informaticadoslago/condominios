@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -27,6 +28,37 @@ class DiaNoLectivo extends Model
     public function curso()
     {
         return $this->belongsTo(Curso::class);
+    }
+
+    /**
+     * ['Y-m-d' => descripción] de los días no lectivos del horario entre $desde y $hasta,
+     * los dos incluidos. De cada periodo cuenta solo lo que cae dentro de las fechas de su
+     * curso: al importar puede quedar algo fuera (ver DiasNoLectivos\ImportarExportar), y
+     * los cursos no se solapan, así que fuera de su curso ya sería de otro.
+     *
+     * @return array<string, string>
+     */
+    public static function delHorario(int $horarioId, string $desde, string $hasta): array
+    {
+        $periodos = self::with('curso')
+            ->whereHas('curso', fn ($q) => $q->where('horario_id', $horarioId))
+            ->whereDate('fecha_inicio', '<=', $hasta)
+            ->whereDate('fecha_fin', '>=', $desde)
+            ->orderBy('fecha_inicio')
+            ->get();
+
+        $dias = [];
+
+        foreach ($periodos as $periodo) {
+            $inicio = max($periodo->fecha_inicio->toDateString(), $periodo->curso->fecha_inicio->toDateString(), $desde);
+            $fin = min($periodo->fecha_fin->toDateString(), $periodo->curso->fecha_fin->toDateString(), $hasta);
+
+            for ($dia = Carbon::parse($inicio); $dia->toDateString() <= $fin; $dia->addDay()) {
+                $dias[$dia->toDateString()] = $periodo->descripcion;
+            }
+        }
+
+        return $dias;
     }
 
     /** Si en el curso hay otro periodo no lectivo con algún día dentro de esas fechas. */

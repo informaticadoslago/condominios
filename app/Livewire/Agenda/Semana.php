@@ -4,6 +4,7 @@ namespace App\Livewire\Agenda;
 
 use App\Models\AgendaDia;
 use App\Models\Asignatura;
+use App\Models\DiaNoLectivo;
 use App\Models\HorarioSesion;
 use App\Models\UnidadDidactica;
 use Carbon\Carbon;
@@ -17,6 +18,9 @@ use Livewire\Component;
  * previsto y lo realizado, que se guardan al salir del cuadro, y la UD, que hereda la del día
  * anterior y se guarda solo donde se cambia. Al pie, por UD, las sesiones previstas y las
  * impartidas (ver AgendaDia::impartidasPorUnidad()).
+ *
+ * Un día no lectivo (ver DiaNoLectivo) sale en gris y se puede apuntar en él, pero sus
+ * sesiones no cuentan: ni en las de la semana, ni en las que quedan, ni en las impartidas.
  */
 class Semana extends Component
 {
@@ -258,18 +262,28 @@ class Semana extends Component
     public function render()
     {
         // También al cambiar de semana: el horario abierto puede haber cambiado en otra pestaña.
-        $this->comprobarAcceso();
+        $dias = $this->comprobarAcceso();
         $asignatura = Asignatura::with(['modulo', 'unidadesDidacticas'])->find($this->asignaturaId);
         $lunes = Carbon::parse($this->lunes);
+        $hasta = $lunes->copy()->addDays(6);
+        $hoy = Carbon::today()->format('Y-m-d');
+        $noLectivos = DiaNoLectivo::delHorario($asignatura->horario_id, $lunes->format('Y-m-d'), $hasta->format('Y-m-d'));
+
+        // Las sesiones lectivas de la semana, y las que quedan de hoy (incluido) al domingo.
+        $lectivos = array_diff_key($dias, $noLectivos);
+        $quedan = array_filter($lectivos, fn ($fecha) => $fecha >= $hoy, ARRAY_FILTER_USE_KEY);
 
         return view('livewire.agenda.semana', [
-            'asignatura' => $asignatura,
-            'dias'       => $this->dias(),
-            'desde'      => $lunes,
-            'hasta'      => $lunes->copy()->addDays(6),
-            'hoy'        => Carbon::today()->format('Y-m-d'),
-            'unidades'   => $asignatura->unidadesDidacticas,
-            'impartidas' => AgendaDia::impartidasPorUnidad($this->asignaturaId),
+            'asignatura'       => $asignatura,
+            'dias'             => $dias,
+            'noLectivos'       => $noLectivos,
+            'sesionesSemana'   => array_sum($lectivos),
+            'sesionesQuedan'   => array_sum($quedan),
+            'desde'            => $lunes,
+            'hasta'            => $hasta,
+            'hoy'              => $hoy,
+            'unidades'         => $asignatura->unidadesDidacticas,
+            'impartidas'       => AgendaDia::impartidasPorUnidad($this->asignaturaId),
         ]);
     }
 }

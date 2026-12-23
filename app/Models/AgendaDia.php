@@ -71,17 +71,24 @@ class AgendaDia extends Model
 
     /**
      * [id de la UD => sesiones impartidas]: las sesiones de los días con algo en realizado,
-     * cada día en su UD (la que se le cambió o la heredada).
+     * cada día en su UD (la que se le cambió o la heredada). Un día no lectivo no cuenta,
+     * aunque tenga algo en realizado; su UD sí pasa a los siguientes.
      */
     public static function impartidasPorUnidad(int $asignaturaId): array
     {
         $actual = self::primeraUnidad($asignaturaId);
         $impartidas = [];
+        $dias = self::where('asignatura_id', $asignaturaId)->orderBy('fecha')->get();
+        $noLectivos = $dias->isEmpty() ? [] : DiaNoLectivo::delHorario(
+            (int) Asignatura::whereKey($asignaturaId)->value('horario_id'),
+            $dias->first()->fecha->toDateString(),
+            $dias->last()->fecha->toDateString(),
+        );
 
-        foreach (self::where('asignatura_id', $asignaturaId)->orderBy('fecha')->get() as $dia) {
+        foreach ($dias as $dia) {
             $actual = $dia->unidad_didactica_id ?? $actual;
 
-            if ($actual !== null && $dia->tieneRealizado()) {
+            if ($actual !== null && $dia->tieneRealizado() && ! isset($noLectivos[$dia->fecha->toDateString()])) {
                 $impartidas[$actual] = ($impartidas[$actual] ?? 0) + $dia->sesiones;
             }
         }
