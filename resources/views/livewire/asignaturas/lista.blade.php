@@ -20,6 +20,13 @@
                 <x-secondary-button type="button" wire:click="borrarFiltro" title="{{ __('Borrar filtro') }}">
                     <i class="fa-solid fa-filter-circle-xmark mr-1"></i>{{ __('Borrar filtro') }}
                 </x-secondary-button>
+                @if ($conAlumnos)
+                    {{-- Las sesiones de todas las asignaturas entre dos fechas (o de una, eligiéndola). --}}
+                    <x-secondary-button type="button" id="btn-informe-sesiones"
+                        wire:click="$dispatch('abrir-informe-sesiones')" title="{{ __('Sesiones') }}">
+                        <i class="fa-solid fa-calendar-check mr-1"></i>{{ __('Sesiones') }}
+                    </x-secondary-button>
+                @endif
             </x-slot>
 
             <div class="py-3 px-6 flex items-center">
@@ -125,6 +132,10 @@
                                                         id="btn-alumnos-asignatura-{{ $item->id }}">
                                                         <i class="fa-solid fa-users mr-1"></i>{{ __('Alumnos') }}
                                                     </x-dropdown-link>
+                                                    <x-dropdown-link href="#" id="btn-sesiones-asignatura-{{ $item->id }}"
+                                                        wire:click="$dispatch('abrir-informe-sesiones', {id: {{ $item->id }}})">
+                                                        <i class="fa-solid fa-calendar-check mr-1"></i>{{ __('Sesiones') }}
+                                                    </x-dropdown-link>
                                                 @endif
                                                 <x-dropdown-link href="#" id="btn-editar-asignatura-{{ $item->id }}"
                                                     wire:click="$dispatch('asignatura-editar', {id: {{ $item->id }}})">
@@ -158,6 +169,9 @@
         </x-dosl.tabla>
 
         @livewire('asignaturas.formulario')
+        @if ($conAlumnos)
+            @livewire('asignaturas.informe-sesiones')
+        @endif
         @include('livewire.parciales.modal-historial-estado')
     </x-slot>
 </x-botonera-page>

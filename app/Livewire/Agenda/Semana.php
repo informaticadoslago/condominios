@@ -5,7 +5,6 @@ namespace App\Livewire\Agenda;
 use App\Models\AgendaDia;
 use App\Models\Asignatura;
 use App\Models\DiaNoLectivo;
-use App\Models\HorarioSesion;
 use App\Models\UnidadDidactica;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Validator;
@@ -211,17 +210,6 @@ class Semana extends Component
         return $asignatura->horario_id == session('horario_actual_id') && (bool) $asignatura->horario?->esDeProfesor();
     }
 
-    /** [día de la semana ISO => sesiones de la asignatura ese día en el horario semanal]. */
-    private function sesionesRejilla(): array
-    {
-        return HorarioSesion::where('asignatura_id', $this->asignaturaId)
-            ->selectRaw('dia_semana, count(*) as total')
-            ->groupBy('dia_semana')
-            ->pluck('total', 'dia_semana')
-            ->map(fn ($total) => (int) $total)
-            ->all();
-    }
-
     /** Los días apuntados de la semana que se ve, por fecha 'Y-m-d'. */
     private function apuntesSemana()
     {
@@ -236,27 +224,14 @@ class Semana extends Component
     /**
      * ['Y-m-d' => sesiones] de los días de la semana que se ven, en orden: los que tienen
      * clase en el horario semanal y los que ya tienen algo apuntado. En un día apuntado
-     * mandan las sesiones guardadas.
+     * mandan las sesiones guardadas. Se cuentan como en el informe de sesiones (ver
+     * AgendaDia::sesionesPorDia()).
      */
     private function dias(): array
     {
         $lunes = Carbon::parse($this->lunes);
-        $rejilla = $this->sesionesRejilla();
-        $apuntes = $this->apuntesSemana();
-        $dias = [];
 
-        for ($i = 0; $i < 7; $i++) {
-            $fecha = $lunes->copy()->addDays($i);
-            $clave = $fecha->format('Y-m-d');
-
-            if ($apuntes->has($clave)) {
-                $dias[$clave] = $apuntes->get($clave)->sesiones;
-            } elseif (isset($rejilla[$fecha->dayOfWeekIso])) {
-                $dias[$clave] = $rejilla[$fecha->dayOfWeekIso];
-            }
-        }
-
-        return $dias;
+        return AgendaDia::sesionesPorDia([$this->asignaturaId], $lunes->format('Y-m-d'), $lunes->copy()->addDays(6)->format('Y-m-d'))[$this->asignaturaId];
     }
 
     public function render()

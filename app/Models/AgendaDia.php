@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -67,6 +68,50 @@ class AgendaDia extends Model
             ->whereNotNull('unidad_didactica_id')
             ->orderByDesc('fecha')
             ->value('unidad_didactica_id') ?? self::primeraUnidad($asignaturaId);
+    }
+
+    /**
+     * [id de la asignatura => ['Y-m-d' => sesiones]] de los días de clase de cada asignatura
+     * entre $desde y $hasta, los dos incluidos y en orden: los que tienen clase en el horario
+     * semanal y los que ya tienen algo apuntado. En un día apuntado mandan las sesiones
+     * guardadas. No quita los días no lectivos (ver DiaNoLectivo::delHorario()).
+     *
+     * @param  int[]  $asignaturaIds
+     * @return array<int, array<string, int>>
+     */
+    public static function sesionesPorDia(array $asignaturaIds, string $desde, string $hasta): array
+    {
+        $rejilla = [];
+
+        foreach (HorarioSesion::whereIn('asignatura_id', $asignaturaIds)
+            ->selectRaw('asignatura_id, dia_semana, count(*) as total')
+            ->groupBy('asignatura_id', 'dia_semana')
+            ->toBase()
+            ->get() as $fila) {
+            $rejilla[$fila->asignatura_id][$fila->dia_semana] = (int) $fila->total;
+        }
+
+        $apuntes = [];
+
+        foreach (self::whereIn('asignatura_id', $asignaturaIds)->whereBetween('fecha', [$desde, $hasta])->get() as $apunte) {
+            $apuntes[$apunte->asignatura_id][$apunte->fecha->toDateString()] = $apunte->sesiones;
+        }
+
+        $dias = array_fill_keys($asignaturaIds, []);
+
+        for ($dia = Carbon::parse($desde); $dia->toDateString() <= $hasta; $dia->addDay()) {
+            $fecha = $dia->toDateString();
+
+            foreach ($asignaturaIds as $id) {
+                if (isset($apuntes[$id][$fecha])) {
+                    $dias[$id][$fecha] = $apuntes[$id][$fecha];
+                } elseif (isset($rejilla[$id][$dia->dayOfWeekIso])) {
+                    $dias[$id][$fecha] = $rejilla[$id][$dia->dayOfWeekIso];
+                }
+            }
+        }
+
+        return $dias;
     }
 
     /**
